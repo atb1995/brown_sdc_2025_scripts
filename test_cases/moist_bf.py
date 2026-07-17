@@ -21,7 +21,7 @@ from gusto import (
     SSPRK3, TrapeziumRule, SemiImplicitQuasiNewton, EmbeddedDGOptions,
     WaterVapour, CloudWater, OutputParameters, Theta_e, SaturationAdjustment,
     ForwardEuler, saturated_hydrostatic_balance, thermodynamics, Recoverer,
-    CompressibleSolver, Timestepper, split_continuity_form,
+    Timestepper, split_continuity_form,
     IMEXRungeKutta, time_derivative, transport, implicit, explicit, physics_label,
     IMEX_Euler, SDC, SplitPhysicsTimestepper, IMEX_SSP3, source_label, SUPGOptions,
     horizontal_transport, vertical_transport, SplitDGUpwind, split_hv_advective_form
@@ -37,7 +37,8 @@ moist_bryan_fritsch_defaults = {
     'dt': 1.0,
     'tmax': 1000.0,
     'dumpfreq': 250,
-    'dirname': 'moist_bryan_fritsch_imex_sdc'
+    'dirname': 'moist_bryan_fritsch_imex_sdc',
+    'supg': True,
 }
 
 
@@ -47,7 +48,8 @@ def moist_bryan_fritsch(
         dt=moist_bryan_fritsch_defaults['dt'],
         tmax=moist_bryan_fritsch_defaults['tmax'],
         dumpfreq=moist_bryan_fritsch_defaults['dumpfreq'],
-        dirname=moist_bryan_fritsch_defaults['dirname']
+        dirname=moist_bryan_fritsch_defaults['dirname'],
+        supg=moist_bryan_fritsch_defaults['supg']
 ):
 
     # ------------------------------------------------------------------------ #
@@ -60,6 +62,10 @@ def moist_bryan_fritsch(
     Tdash = 2.0               # strength of temperature perturbation, in K
     Tsurf = 320.0             # background theta_e value, in K
     total_water = 0.02        # total moisture mixing ratio, in kg/kg
+
+    # Tag output directory with the SUPG setting so on/off runs don't clobber
+    # each other's checkpoints.
+    dirname = f"{dirname}_supg_{'on' if supg else 'off'}"
 
     # ------------------------------------------------------------------------ #
     # Our settings for this set up
@@ -89,10 +95,15 @@ def moist_bryan_fritsch(
     eqns = split_hv_advective_form(eqns, "rho")
     eqns = split_hv_advective_form(eqns, "theta")
 
-
-    opts =SUPGOptions(suboptions={"theta": [transport],
-                                "water_vapour":[transport],
-                                "cloud_water": [transport]})
+    # SUPG stabilisation is optional (--supg / --no-supg); when off, the base
+    # scheme gets no options object and runs without SUPG on theta/water_vapour/
+    # cloud_water.
+    if supg:
+        opts = SUPGOptions(suboptions={"theta": [transport],
+                                    "water_vapour":[transport],
+                                    "cloud_water": [transport]})
+    else:
+        opts = None
     # Check number of optimal cores
     print("Opt Cores:", eqns.X.function_space().dim()/50000.)
     # I/O
@@ -140,6 +151,33 @@ def moist_bryan_fritsch(
             }
         },
     },}
+    settings = {
+        "snes_type": "newtonls",
+        "td_lag_rebuild": 5,
+        "mat_type": "aij",
+        "ksp_atol": 1e-5,
+        "ksp_rtol": 1e-4,
+        "snes_atol": 1e-5,
+        "snes_rtol": 1e-4,
+        "snes_converged_reason": None,
+        "snes_monitor": None,
+        "ksp_type": "gmres",
+        "ksp_max_it": 100,
+        "ksp_gmres_restart": 30,
+        "ksp_converged_reason": None,
+        "ksp_monitor_true_residual": None,
+
+        "pc_type": "python",
+        "pc_python_type": "firedrake.AssembledPC",
+
+        "assembled_pc_type": "python",
+        "assembled_pc_python_type": "firedrake.ASMStarPC",
+        "assembled_pc_star_construct_dim": 0,
+        "assembled_pc_star_sub_sub_pc_factor_mat_ordering_type": "rcm",
+        "assembled_pc_star_sub_sub_pc_factor_reuse_ordering": None,
+        "assembled_pc_star_sub_sub_pc_factor_reuse_fill": None,
+        "assembled_pc_star_sub_sub_pc_factor_fill": 1.2
+    }
     physics_schemes = [SaturationAdjustment(eqns)]
     eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport, source_label)), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
@@ -153,7 +191,7 @@ def moist_bryan_fritsch(
     k = 3
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
+                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods, physics_parametrisations=physics_schemes)
 
@@ -233,7 +271,7 @@ def moist_bryan_fritsch(
 
     # wind initially zero
     u0.project(as_vector(
-        [Constant(0.0, domain=mesh), Constant(0.0, domain=mesh)]
+        [Constant(0.0), Constant(0.0)]
     ))
 
     stepper.set_reference_profiles(
@@ -296,10 +334,19 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         '--dirname',
-        help="The name of the directory to write to.",
+        help="The name of the directory to write to (SUPG on/off suffix is appended automatically).",
         type=str,
         default=moist_bryan_fritsch_defaults['dirname']
     )
+    parser.add_argument(
+        '--supg', dest='supg', action='store_true',
+        help="Enable SUPG stabilisation for theta/water_vapour/cloud_water (default)."
+    )
+    parser.add_argument(
+        '--no-supg', dest='supg', action='store_false',
+        help="Disable SUPG stabilisation for theta/water_vapour/cloud_water."
+    )
+    parser.set_defaults(supg=moist_bryan_fritsch_defaults['supg'])
     args, unknown = parser.parse_known_args()
 
     moist_bryan_fritsch(**vars(args))

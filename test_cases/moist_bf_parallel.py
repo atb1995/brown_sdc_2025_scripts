@@ -21,7 +21,7 @@ from gusto import (
     SSPRK3, TrapeziumRule, SemiImplicitQuasiNewton, EmbeddedDGOptions,
     WaterVapour, CloudWater, OutputParameters, Theta_e, SaturationAdjustment,
     ForwardEuler, saturated_hydrostatic_balance, thermodynamics, Recoverer,
-    CompressibleSolver, Timestepper, split_continuity_form,
+    Timestepper, split_continuity_form,
     IMEXRungeKutta, time_derivative, transport, implicit, explicit, source_label,
     IMEX_Euler, SDC, SplitPhysicsTimestepper, MixedFSOptions, IMEX_SSP3, SUPGOptions,
     IMEX_ARK2, split_hv_advective_form, SplitDGUpwind, horizontal_transport, vertical_transport, MixedFSLimiter, ThetaLimiter
@@ -70,7 +70,7 @@ def moist_bryan_fritsch(
     # ------------------------------------------------------------------------ #
 
     # Domain
-    M = 2
+    M = 3
     # my_ensemble = Ensemble(COMM_WORLD, COMM_WORLD.size//M)
     #base_mesh = PeriodicIntervalMesh(ncolumns, domain_width, comm=my_ensemble.comm)
     base_mesh = PeriodicIntervalMesh(ncolumns, domain_width)
@@ -138,19 +138,46 @@ def moist_bryan_fritsch(
             }
         },
     },}
+    settings = {
+        "snes_type": "newtonls",
+        "td_lag_rebuild": 5,
+        "mat_type": "aij",
+        "ksp_atol": 1e-5,
+        "ksp_rtol": 1e-4,
+        "snes_atol": 1e-5,
+        "snes_rtol": 1e-4,
+        "snes_converged_reason": None,
+        "snes_monitor": None,
+        "ksp_type": "gmres",
+        "ksp_max_it": 100,
+        "ksp_gmres_restart": 30,
+        "ksp_converged_reason": None,
+        "ksp_monitor_true_residual": None,
+
+        "pc_type": "python",
+        "pc_python_type": "firedrake.AssembledPC",
+
+        "assembled_pc_type": "python",
+        "assembled_pc_python_type": "firedrake.ASMStarPC",
+        "assembled_pc_star_construct_dim": 0,
+        "assembled_pc_star_sub_sub_pc_factor_mat_ordering_type": "rcm",
+        "assembled_pc_star_sub_sub_pc_factor_reuse_ordering": None,
+        "assembled_pc_star_sub_sub_pc_factor_reuse_fill": None,
+        "assembled_pc_star_sub_sub_pc_factor_fill": 1.2
+    }
     physics_schemes = [SaturationAdjustment(eqns)]
     eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport, source_label)), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and not any(t.has_label(horizontal_transport, vertical_transport)), explicit)
-    base_scheme = IMEX_Euler(domain, options=opts, nonlinear_solver_parameters=nl_solver_parameters)
+    base_scheme = IMEX_Euler(domain, options=opts, nonlinear_solver_parameters=settings)
     node_type = "LEGENDRE"
-    qdelta_exp = "MIN-SR-NS"
-    quad_type = "GAUSS"
+    qdelta_exp = "PIC"
+    quad_type = "RADAU-RIGHT"
     k = 3
-    qdelta_imp = "MIN-SR-FLEX"
+    qdelta_imp = "MIN-SR-S"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
+                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=settings,final_update=False, initial_guess="copy")
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods, physics_parametrisations=physics_schemes)
 
@@ -230,7 +257,7 @@ def moist_bryan_fritsch(
 
     # wind initially zero
     u0.project(as_vector(
-        [Constant(0.0, domain=mesh), Constant(0.0, domain=mesh)]
+        [Constant(0.0), Constant(0.0)]
     ))
 
     stepper.set_reference_profiles(

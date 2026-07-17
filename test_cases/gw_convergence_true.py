@@ -65,7 +65,7 @@ dirname = 'gravity_wave_imex_sdc_paper_o%s_dx_%s_dt_%s' %(order, deltax, dt)
 
 diagnostic_fields = [CourantNumber(), Gradient('u'), Perturbation('theta'),
                     Gradient('theta_perturbation'), Perturbation('rho'),
-                    RichardsonNumber('theta', parameters.g/Tsurf), Gradient('theta')]
+                    Gradient('theta')]
 output = OutputParameters(dirname=dirname,
                         dumpfreq=dumpfreq,
                         checkpoint=True,
@@ -121,7 +121,6 @@ linear_solver_parameters = {'snes_type': 'ksponly',
                         'pc_type': 'bjacobi',
                         'sub_pc_type': 'ilu'}
 eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport)), implicit)
-eqns.label_terms(lambda t: t.has_label(transport), explicit)
 eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
 eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
 eqns.label_terms(lambda t: t.has_label(transport) and not any(t.has_label(horizontal_transport, vertical_transport)), explicit)
@@ -134,7 +133,7 @@ if order == 1:
     k = 3
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts,
+                        qdelta_exp, formulation="Z2N",
                         nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="base")
 elif order == 2:
     node_type = "LEGENDRE"
@@ -144,7 +143,7 @@ elif order == 2:
     k = 4
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
+                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
 elif order == 3:
     node_type = "LEGENDRE"
     qdelta_exp = "FE"
@@ -153,7 +152,7 @@ elif order == 3:
     k = 5
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
+                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
 elif order == 5:
     node_type = "LEGENDRE"
     qdelta_exp = "FE"
@@ -162,7 +161,7 @@ elif order == 5:
     k = 7
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
+                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
 # Time stepper
 stepper = Timestepper(eqns, scheme, io, transport_methods)
 # ---------------------------------------------------------------------------- #

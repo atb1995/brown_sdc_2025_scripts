@@ -20,7 +20,7 @@ import numpy as np
 from gusto import (
     Domain, IO, OutputParameters, SemiImplicitQuasiNewton, SSPRK3, DGUpwind,
     SUPGOptions, CourantNumber, Perturbation, Gradient,
-    CompressibleParameters, CompressibleEulerEquations, CompressibleSolver,
+    CompressibleParameters, CompressibleEulerEquations,
     compressible_hydrostatic_balance, logger, RichardsonNumber,
     RungeKuttaFormulation, Timestepper, IMEX_SSP3, split_continuity_form,
     implicit, explicit, time_derivative, transport, TrapeziumRule, IMEX_Euler,
@@ -103,7 +103,7 @@ def skamarock_klemp_nonhydrostatic(
     diagnostic_fields = [
         CourantNumber(), Gradient('u'), Perturbation('theta'),
         Gradient('theta_perturbation'), Perturbation('rho'),
-        RichardsonNumber('theta', parameters.g/Tsurf), Gradient('theta')
+        Gradient('theta')
     ]
     io = IO(domain, output, diagnostic_fields=diagnostic_fields)
 
@@ -156,7 +156,7 @@ def skamarock_klemp_nonhydrostatic(
     k = 3
     qdelta_imp = "LU"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, options = opts,formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
+                        qdelta_exp,formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods)
 

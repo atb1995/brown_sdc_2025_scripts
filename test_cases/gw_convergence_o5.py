@@ -4,7 +4,11 @@ Time and space convergence for the non-linear gravity wave test case of Skamaroc
 Potential temperature is transported using SUPG.
 
 This is for order 5 finite elements.
+
+Usage: python gw_convergence_o5.py <dt>
+  dt must be one of: 0.46875, 0.9375, 1.875
 """
+
 from petsc4py import PETSc
 PETSc.Sys.popErrorHandler()
 from gusto import *
@@ -23,67 +27,68 @@ H = 1.0e4  # Height position of the model top
 
 if '--running-tests' in sys.argv:
     nlayers = 5
-    columns = 30
+    column = 30
+    dt = 1.0
     tmax = dt
     dumpfreq = 1
 else:
+    dt_to_column = {0.46875: 120., 0.9375: 60., 1.875: 30.}
+    dt = float(sys.argv[1])
+    column = dt_to_column[dt]
     nlayers = 10
-    columns = [120.,  60., 30.]
-    dts = [0.46875, 0.9375, 1.875]
-    cfl = 0.0015
     u0_val = 20.0
     tmax = 3000.0
-for column, dt in zip(columns,dts):
-    dx = float(float(L)/float(column))
-    # ---------------------------------------------------------------------------- #
-    # Set up model objects
-    # ---------------------------------------------------------------------------- #
-    dumpfreq = int(tmax / (dt))
-    # Domain -- 3D volume mesh
-    m = PeriodicIntervalMesh(column, L)
-    mesh = ExtrudedMesh(m, layers=nlayers, layer_height=H/nlayers)
-    domain = Domain(mesh, dt, "CG", 5)
-    u_eqn_type = 'vector_advection_form'
 
-    # Equation
-    Tsurf = 300.
-    parameters = CompressibleParameters(mesh=mesh)
-    eqns = CompressibleEulerEquations(domain, parameters, u_transport_option=u_eqn_type)
-    eqns = split_continuity_form(eqns)
-    eqns = split_hv_advective_form(eqns, "rho")
-    eqns = split_hv_advective_form(eqns, "theta")
-    opts =SUPGOptions(suboptions={"theta": [transport]})
-    print("Opt Cores:", eqns.X.function_space().dim()/50000.)
+dx = float(L / column)
 
-    # I/O
-    points_x = np.linspace(0., L, 100)
-    points_z = [H/2.]
-    points = np.array([p for p in itertools.product(points_x, points_z)])
-    deltax = L/column
-    dirname = 'gravity_wave_imex_sdc_paper_o5_dx_%s_dt_%s' %(deltax,dt)
+# ---------------------------------------------------------------------------- #
+# Set up model objects
+# ---------------------------------------------------------------------------- #
+dumpfreq = int(tmax / dt)
+m = PeriodicIntervalMesh(int(column), L)
+mesh = ExtrudedMesh(m, layers=nlayers, layer_height=H/nlayers)
+domain = Domain(mesh, dt, "CG", 5)
+u_eqn_type = 'vector_advection_form'
 
-    diagnostic_fields = [CourantNumber(), Gradient('u'), Perturbation('theta'),
-                        Gradient('theta_perturbation'), Perturbation('rho'),
-                        RichardsonNumber('theta', parameters.g/Tsurf), Gradient('theta')]
-    output = OutputParameters(dirname=dirname,
-                            dumpfreq=dumpfreq,
-                            checkpoint=True,
-                            dump_nc=True,
-                            dump_vtus=False,
-                            checkpoint_method="checkpointfile",
-                            chkptfreq=dumpfreq,
-                            dumplist=['u','theta','rho'])
-    io = IO(domain, output, diagnostic_fields=diagnostic_fields)
+# Equation
+Tsurf = 300.
+parameters = CompressibleParameters(mesh=mesh)
+eqns = CompressibleEulerEquations(domain, parameters, u_transport_option=u_eqn_type)
+eqns = split_continuity_form(eqns)
+eqns = split_hv_advective_form(eqns, "rho")
+eqns = split_hv_advective_form(eqns, "theta")
+opts = SUPGOptions(suboptions={"theta": [transport]})
+print("Opt Cores:", eqns.X.function_space().dim()/50000.)
 
-    # Transport schemes
-    transport_methods = [DGUpwind(eqns, "u"),
-                        SplitDGUpwind(eqns, "rho"),
-                        SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
+# I/O
+points_x = np.linspace(0., L, 100)
+points_z = [H/2.]
+points = np.array([p for p in itertools.product(points_x, points_z)])
+deltax = L/column
+dirname = 'gravity_wave_imex_sdc_paper_o5_dx_%s_dt_%s' % (deltax, dt)
 
-    nl_solver_parameters = {
+diagnostic_fields = [CourantNumber(), Gradient('u'), Perturbation('theta'),
+                    Gradient('theta_perturbation'), Perturbation('rho'),
+                    Gradient('theta')]
+output = OutputParameters(dirname=dirname,
+                        dumpfreq=dumpfreq,
+                        checkpoint=True,
+                        dump_nc=True,
+                        dump_vtus=False,
+                        checkpoint_method="checkpointfile",
+                        chkptfreq=dumpfreq,
+                        dumplist=['u','theta','rho'])
+io = IO(domain, output, diagnostic_fields=diagnostic_fields)
+
+# Transport schemes
+transport_methods = [DGUpwind(eqns, "u"),
+                    SplitDGUpwind(eqns, "rho"),
+                    SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
+
+nl_solver_parameters = {
     "snes_converged_reason": None,
-    "snes_lag_preconditioner_persists":None,
-    "snes_lag_preconditioner":-2,
+    "snes_lag_preconditioner_persists": None,
+    "snes_lag_preconditioner": -2,
     "snes_lag_jacobian": -2,
     "snes_lag_jacobian_persists": None,
     'ksp_ew': None,
@@ -99,7 +104,8 @@ for column, dt in zip(columns,dts):
     "snes_rtol": 1e-4,
     "ksp_max_it": 400,
     "pc_type": "python",
-    "pc_python_type": "firedrake.AssembledPC","assembled": {
+    "pc_python_type": "firedrake.AssembledPC",
+    "assembled": {
         "pc_type": "python",
         "pc_python_type": "firedrake.ASMStarPC",
         "pc_star": {
@@ -113,70 +119,56 @@ for column, dt in zip(columns,dts):
             }
         },
     },}
-    linear_solver_parameters = {'snes_type': 'ksponly',
-                            'ksp_rtol': 1e-5,
-                            'ksp_rtol': 1e-7,
-                            'ksp_type': 'cg',
-                            'pc_type': 'bjacobi',
-                            'sub_pc_type': 'ilu'}
-    eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport)), implicit)
-    eqns.label_terms(lambda t: t.has_label(transport), explicit)
-    eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
-    eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
-    eqns.label_terms(lambda t: t.has_label(transport) and not any(t.has_label(horizontal_transport, vertical_transport)), explicit)
-    base_scheme = IMEX_Euler(domain, options=opts,nonlinear_solver_parameters=nl_solver_parameters)
-    node_type = "LEGENDRE"
-    qdelta_exp = "FE"
-    quad_type = "RADAU-RIGHT"
-    M = 4
-    k = 7
-    qdelta_imp = "LU"
-    scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", options=opts, nonlinear_solver_parameters=nl_solver_parameters,final_update=False, initial_guess="copy")
-    # Time stepper
-    stepper = Timestepper(eqns, scheme, io, transport_methods)
-    
-    # ---------------------------------------------------------------------------- #
-    # Initial conditions
-    # ---------------------------------------------------------------------------- #
 
-    u0 = stepper.fields("u")
-    rho0 = stepper.fields("rho")
-    theta0 = stepper.fields("theta")
+eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport)), implicit)
+eqns.label_terms(lambda t: t.has_label(transport), explicit)
+eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
+eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
+eqns.label_terms(lambda t: t.has_label(transport) and not any(t.has_label(horizontal_transport, vertical_transport)), explicit)
 
-    # spaces
-    Vu = domain.spaces("HDiv")
-    Vt = domain.spaces("theta")
-    Vr = domain.spaces("DG")
+base_scheme = IMEX_Euler(domain, options=opts, nonlinear_solver_parameters=nl_solver_parameters)
+node_type = "LEGENDRE"
+qdelta_exp = "FE"
+quad_type = "RADAU-RIGHT"
+M = 4
+k = 7
+qdelta_imp = "LU"
+scheme = SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
+                    qdelta_exp, formulation="Z2N",
+                    nonlinear_solver_parameters=nl_solver_parameters,
+                    final_update=False, initial_guess="copy")
 
-    # Thermodynamic constants required for setting initial conditions
-    # and reference profiles
-    g = parameters.g
-    N = parameters.N
+stepper = Timestepper(eqns, scheme, io, transport_methods)
 
-    x, z = SpatialCoordinate(mesh)
+# ---------------------------------------------------------------------------- #
+# Initial conditions
+# ---------------------------------------------------------------------------- #
+u0 = stepper.fields("u")
+rho0 = stepper.fields("rho")
+theta0 = stepper.fields("theta")
 
-    # N^2 = (g/theta)dtheta/dz => dtheta/dz = theta N^2g => theta=theta_0exp(N^2gz)
-    thetab = Tsurf*exp(N**2*z/g)
+Vu = domain.spaces("HDiv")
+Vt = domain.spaces("theta")
+Vr = domain.spaces("DG")
 
-    theta_b = Function(Vt).interpolate(thetab)
-    rho_b = Function(Vr)
+g = parameters.g
+N = parameters.N
+x, z = SpatialCoordinate(mesh)
 
-    # Calculate hydrostatic exner
-    compressible_hydrostatic_balance(eqns, theta_b, rho_b)
+thetab = Tsurf*exp(N**2*z/g)
+theta_b = Function(Vt).interpolate(thetab)
+rho_b = Function(Vr)
+compressible_hydrostatic_balance(eqns, theta_b, rho_b)
 
-    a = 5.0e3
-    deltaTheta = 1.0e-2
-    theta_pert = deltaTheta*sin(pi*z/H)/(1 + (x - L/2)**2/a**2)
-    theta0.interpolate(theta_b + theta_pert)
-    rho0.assign(rho_b)
-    u0.project(as_vector([20.0, 0.0]))
+a = 5.0e3
+deltaTheta = 1.0e-2
+theta_pert = deltaTheta*sin(pi*z/H)/(1 + (x - L/2)**2/a**2)
+theta0.interpolate(theta_b + theta_pert)
+rho0.assign(rho_b)
+u0.project(as_vector([20.0, 0.0]))
+stepper.set_reference_profiles([('rho', rho_b), ('theta', theta_b)])
 
-    stepper.set_reference_profiles([('rho', rho_b),
-                                    ('theta', theta_b)])
-
-    # ---------------------------------------------------------------------------- #
-    # Run
-    # ---------------------------------------------------------------------------- #
-
-    stepper.run(t=0, tmax=tmax)
+# ---------------------------------------------------------------------------- #
+# Run
+# ---------------------------------------------------------------------------- #
+stepper.run(t=0, tmax=tmax)
