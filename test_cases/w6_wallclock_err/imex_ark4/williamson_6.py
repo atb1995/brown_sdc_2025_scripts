@@ -97,9 +97,9 @@ def williamson_6(
         "snes_type": "newtonls",
         "td_lag_rebuild": 5,
         "mat_type": "aij",
-        "snes_atol": 1e7,
+        "snes_atol": 1e-7,
         "snes_rtol": 1e-6,
-        "ksp_atol": 1e7,
+        "ksp_atol": 1e-7,
         "ksp_rtol": 1e-6,
         "ksp_norm_type": "unpreconditioned",
         "ksp_type": "gmres",
@@ -119,7 +119,8 @@ def williamson_6(
         "assembled_pc_star_construct_dim": 0,
 
         "assembled_pc_star_sub_sub_pc_type": "lu",
-    }rs = {
+    }
+    linear_solver_parameters = {
         'snes_type': 'ksponly',
         'ksp_rtol': 1e-7,
         'ksp_type': 'cg',

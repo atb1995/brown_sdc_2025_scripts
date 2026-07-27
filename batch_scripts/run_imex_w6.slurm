@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=imex_w6
 #SBATCH --output=logs/imex_w6_%j.out
-#SBATCH --time=08:00:00
+#SBATCH --time=04:00:00
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=12
+#SBATCH --ntasks-per-node=24
 #SBATCH --mem=90G
 #SBATCH --exclusive
 #SBATCH --distribution=block:block

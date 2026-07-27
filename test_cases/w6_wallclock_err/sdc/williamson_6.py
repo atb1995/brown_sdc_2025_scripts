@@ -67,12 +67,28 @@ def build_sweep_tolerances(
 
         tolerances.append({
             "snes_atol": atol,
-            "snes_rtol": 1.0e-14,
+            "snes_rtol": atol * rtol_scale,
             "ksp_atol": atol * ksp_scale,
-            "ksp_rtol": 1.0e-14,
+            "ksp_rtol": atol * ksp_scale,
         })
 
     return tolerances
+
+
+def str2bool(value):
+    """
+    Parse a CLI string ('True'/'False'/'true'/'false'/'1'/'0'/etc.) into a
+    bool. Needed because argparse's type=bool would otherwise treat any
+    non-empty string (including the literal text 'False') as True.
+    """
+    if isinstance(value, bool):
+        return value
+    if value.lower() in ('true', 't', 'yes', 'y', '1'):
+        return True
+    if value.lower() in ('false', 'f', 'no', 'n', '0'):
+        return False
+    raise ValueError(f"Cannot parse '{value}' as a boolean.")
+
 
 williamson_6_defaults = {
     'ncells_per_edge': 32,     # number of cells per cubed sphere panel edge
@@ -81,7 +97,10 @@ williamson_6_defaults = {
     'dumpfreq': 96,            # once per day with default options
     'dirname': 'williamson_6',
     "M": 2,                   # Number of SDC nodes
-    "k": 2                   # Number of SDC iterations
+    "k": 2,                   # Number of SDC iterations
+    "qdelta_imp": "LU",       # Implicit QDelta sweeper type
+    "quad_type": "GAUSS",     # SDC node/quadrature type
+    "final_update": True      # Whether to apply the final SDC update step
 }
 
 
@@ -92,7 +111,10 @@ def williamson_6(
         dumpfreq=williamson_6_defaults['dumpfreq'],
         dirname=williamson_6_defaults['dirname'],
         M=williamson_6_defaults['M'],
-        k=williamson_6_defaults['k']
+        k=williamson_6_defaults['k'],
+        qdelta_imp=williamson_6_defaults['qdelta_imp'],
+        quad_type=williamson_6_defaults['quad_type'],
+        final_update=williamson_6_defaults['final_update']
 ):
 
     # ------------------------------------------------------------------------ #
@@ -235,9 +257,9 @@ def williamson_6(
     settings = {
         "snes_type": "newtonls",
         "mat_type": "aij",
-        "snes_atol": 1e7,
+        "snes_atol": 1e-7,
         "snes_rtol": 1e-6,
-        "ksp_atol": 1e7,
+        "ksp_atol": 1e-7,
         "ksp_rtol": 1e-6,
         "snes_converged_reason": None,
         "snes_monitor": None,
@@ -260,9 +282,9 @@ def williamson_6(
         "snes_type": "newtonls",
         "td_lag_rebuild": 5,
         "mat_type": "aij",
-        "snes_atol": 1e7,
+        "snes_atol": 1e-7,
         "snes_rtol": 1e-6,
-        "ksp_atol": 1e7,
+        "ksp_atol": 1e-7,
         "ksp_rtol": 1e-6,
         "ksp_type": "gmres",
         "ksp_norm_type": "unpreconditioned",
@@ -285,24 +307,22 @@ def williamson_6(
     }
     tols = build_sweep_tolerances(
         K=k,
-        final_atol=1e7,          # matches ARK4's effective absolute convergence
-        initial_factor=10**(k-1), # one decade per sweep
-        rtol_scale=1.0e-1,          # rtol = 1e-3, won't trigger before atol
+        final_atol=1e-6,          # matches ARK4's effective absolute convergence
+        initial_factor=10**(k-2), # one decade per sweep
+        rtol_scale=1.0,          # rtol = 1e-3, won't trigger before atol
         ksp_scale=1.0
     )
     #scheme = IMEX_Euler3(domain, subcycling_options=subcycling_opts)
     base_scheme = IMEX_Euler(domain, nonlinear_solver_parameters=settings, linear_solver_parameters=linear_solver_parameters)
     node_type = "LEGENDRE"
-    qdelta_imp = "LU"
     qdelta_exp = "FE"
-    quad_type = "GAUSS"
 
     # scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
     #                     qdelta_exp,final_update=False,
     #                     nonlinear_solver_parameters=settings,
     #                     linear_solver_parameters=linear_solver_parameters, initial_guess="copy")
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp,final_update=True, formulation="Z2N",
+                        qdelta_exp,final_update=final_update, formulation="Z2N",
                         nonlinear_solver_parameters=settings,
                         linear_solver_parameters=linear_solver_parameters, initial_guess="copy", sweep_tols=tols)
     stepper = Timestepper(eqns, scheme, io, transport_methods )
@@ -373,6 +393,7 @@ def williamson_6(
             f"M={M},"
             f"k={k},"
             f"qdelta_imp={qdelta_imp},"
+            f"quad_type={quad_type},"
             f"ksp_its={ksp_its}"
         )
 
@@ -430,6 +451,24 @@ if __name__ == "__main__":
         help="The number of SDC iterations.",
         type=int,
         default=williamson_6_defaults['k']
+    )
+    parser.add_argument(
+        '--qdelta_imp',
+        help="The implicit QDelta sweeper type (e.g. 'LU', 'BE').",
+        type=str,
+        default=williamson_6_defaults['qdelta_imp']
+    )
+    parser.add_argument(
+        '--quad_type',
+        help="The SDC node/quadrature type (e.g. 'GAUSS', 'RADAU-RIGHT').",
+        type=str,
+        default=williamson_6_defaults['quad_type']
+    )
+    parser.add_argument(
+        '--final_update',
+        help="Whether to apply the final SDC update step.",
+        type=str2bool,
+        default=williamson_6_defaults['final_update']
     )
     args, unknown = parser.parse_known_args()
 

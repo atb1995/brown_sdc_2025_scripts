@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=sdc_w6
 #SBATCH --output=logs/sdc_w6_%j.out
-#SBATCH --time=08:00:00
+#SBATCH --time=04:00:00
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=12
+#SBATCH --ntasks-per-node=24
 #SBATCH --mem=60G
 #SBATCH --exclusive
 #SBATCH --distribution=block:block
@@ -26,11 +26,11 @@ export OMP_NUM_THREADS=1
 # -----------------------------------------
 # Validate injected variables
 # -----------------------------------------
-for var in DT M K QDELTA_IMP; do
-    if [ -z "${!var:-}" ]; then
-        echo "ERROR: ${var} not set. Use submit_sdc_w6_all.sh to submit this script." >&2
-        exit 1
-    fi
+for var in DT M K QDELTA_IMP QUAD_TYPE FINAL_UPDATE; do
+if [ -z "${!var:-}" ]; then
+echo "ERROR: ${var} not set. Use submit_sdc_w6_all.sh to submit this script." >&2
+exit 1
+fi
 done
 
 # -----------------------------------------
@@ -38,10 +38,10 @@ done
 # -----------------------------------------
 NCELLS=128
 TMAX=86400.0   # 1 day
-CORES=12
+CORES=24
 dt="${DT}"
 dumpfreq=$(echo "$TMAX / $dt" | bc)
-dirname="williamson6_dt$(echo ${dt} | sed 's/\./p/')_C${NCELLS}_sdc_M${M}_K${K}_${QDELTA_IMP}"
+dirname="williamson6_dt$(echo ${dt} | sed 's/\./p/')_C${NCELLS}_sdc_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}"
 
 PYTHON_SCRIPT="/projects/u35z/brown_sdc_2025_scripts/test_cases/w6_wallclock_err/sdc/williamson_6.py"
 
@@ -53,13 +53,13 @@ mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR}/results/${dirname}"*
 
-RESULTS_CSV="results_time_vs_error_sdc_fwsw_paper_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}.csv"
+RESULTS_CSV="results_time_vs_error_sdc_fwsw_paper_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
-    echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s,M,k,qdelta_imp" > "${RESULTS_CSV}"
+echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s,M,k,qdelta_imp" > "${RESULTS_CSV}"
 fi
 
-OUTLOG="logs/sdc_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}_dt${dt}.log"
-echo "=== [Starting SDC W6: M=${M}, K=${K}, qdelta_imp=${QDELTA_IMP}, C${NCELLS}, dt=${dt}, cores=${CORES}] ==="
+OUTLOG="logs/sdc_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}_dt${dt}.log"
+echo "=== [Starting SDC W6: M=${M}, K=${K}, qdelta_imp=${QDELTA_IMP}, quad_type=${QUAD_TYPE}, final_update=${FINAL_UPDATE}, C${NCELLS}, dt=${dt}, cores=${CORES}] ==="
 date
 echo ">>> dirname=${dirname}, dumpfreq=${dumpfreq}"
 
@@ -67,26 +67,31 @@ echo ">>> dirname=${dirname}, dumpfreq=${dumpfreq}"
 # Run
 # -----------------------------------------
 srun --ntasks="${CORES}" \
-     --hint=nomultithread \
-     --cpu_bind=cores \
-     python3 "${PYTHON_SCRIPT}" \
-         --ncells_per_edge "${NCELLS}"     \
-         --dt              "${dt}"         \
-         --tmax            "${TMAX}"       \
-         --dumpfreq        "${dumpfreq}"   \
-         --dirname         "${dirname}"    \
-         --M               "${M}"          \
-         --k               "${K}"          \
-     2>&1 | tee "${OUTLOG}"
+--hint=nomultithread \
+--cpu_bind=cores \
+python3 "${PYTHON_SCRIPT}" \
+--ncells_per_edge "${NCELLS}"       \
+--dt              "${dt}"           \
+--tmax            "${TMAX}"         \
+--dumpfreq        "${dumpfreq}"     \
+--dirname         "${dirname}"      \
+--M               "${M}"            \
+--k               "${K}"            \
+--qdelta_imp      "${QDELTA_IMP}"   \
+--quad_type       "${QUAD_TYPE}"    \
+--final_update    "${FINAL_UPDATE}" \
+2>&1 | tee "${OUTLOG}"
 
 # -----------------------------------------
 # Extract timing result and append to CSV
 # -----------------------------------------
 if grep -q "^RESULT," "${OUTLOG}"; then
-    grep "^RESULT," "${OUTLOG}" | sed 's/^RESULT,//' >> "${RESULTS_CSV}"
+grep -v "dt_s=${dt}," "${RESULTS_CSV}" > "${RESULTS_CSV}.tmp" && mv "${RESULTS_CSV}.tmp" "${RESULTS_CSV}"
+grep "^RESULT," "${OUTLOG}" | sed 's/^RESULT,//' >> "${RESULTS_CSV}"
 else
-    echo "WARNING: no RESULT line found in ${OUTLOG}" >&2
+echo "WARNING: no RESULT line found in ${OUTLOG}" >&2
 fi
 
 echo "=== [Run complete] ==="
 date
+

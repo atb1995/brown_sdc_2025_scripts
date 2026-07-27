@@ -10,11 +10,47 @@ The setup here is for the order 1 finite elements, in a 3D slice which is
 periodic in the x direction but with rigid walls in the y direction.
 
 A single time integrator is selected via --scheme:
-    sdc   : FWSW-SDC, (M, k) with progressive per-sweep tolerances
+    sdc   : FWSW-SDC, (M, k), with an early-sweep rtol taper
     ark4  : IMEX ARK4 (Kennedy & Carpenter ARK4(3)6L[2]SA)
 
 For the eyeball-norm comparison both schemes MUST share nx, ny, nlayers, dt,
 tmax and dumpfreq so the dumped fields are directly comparable.
+
+Solver tolerance strategy
+---------------------------
+The predictor, every SDC sweep, and ARK4 all share ONE base
+solver_parameters dict:
+  - snes_rtol = ksp_rtol = --rtol (default 1e-6), matching the relative
+    tolerance ARK4 empirically converges via on this test case (confirmed
+    from ARK4 logs: it always converges via CONVERGED_RTOL, never
+    CONVERGED_ATOL).
+  - atol pushed to a negligible value so rtol is always the binding
+    criterion - rtol is self-normalizing per solve, which avoids the
+    scale problems a fixed absolute atol hit on this equation set
+    (residuals here range ~1e2-1e14 depending on the timestep).
+  - Eisenstat-Walker (ksp_ew) enabled, so the inner linear-solve cost
+    still adapts automatically per Newton iteration.
+
+On top of that flat baseline, SDC additionally uses a simple early-sweep
+rtol taper via sweep_tols: every sweep except the last uses
+`early_factor * rtol` (default early_factor=10, i.e. 10x looser), the
+final sweep uses rtol exactly - matching ARK4's target so the two
+schemes are compared at the same final accuracy. atol stays negligible
+throughout the taper too. The predictor and ARK4 are NOT tapered (they
+aren't "sweeps" in the SDC sense).
+
+NOTE: SDC has been observed to fail with DIVERGED_NANORINF at 0
+iterations partway through the frontogenesis window even with a flat,
+ARK4-matched rtol (survived to t~918000 vs ~693000 previously) - the
+failure signature (NaN on the very first KSP iteration of an
+intermediate SDC node, immediately after a preceding node's solve
+"converged" cleanly) points to an unphysical intermediate collocation
+iterate (e.g. an unrealizable density/theta value) breaking the next
+node's coefficient evaluation, not a tolerance problem per se. The rtol
+taper here is not expected to fix that on its own - it's an efficiency
+lever (recover some of SDC's "cheap early sweep" argument), tried while
+a limiter-based fix for the underlying node-realizability issue is
+worked out separately.
 """
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
@@ -51,41 +87,42 @@ dry_baroclinic_channel_defaults = {
     'M': 3,                    # SDC nodes
     'k': 3,                    # SDC sweeps
     'qdelta_imp': 'LU',        # SDC implicit Qdelta
+    'rtol': 1e-6,               # shared snes_rtol / ksp_rtol - final-sweep target for SDC, and ARK4's target
+    'early_factor': 10.0,       # SDC only: middle sweeps use early_factor * rtol
+    'first_sweep_factor': 2.0, # SDC only: first sweep additionally multiplied by this, on top of early_factor
 }
 
 
-def build_sweep_tolerances(
-    K,
-    final_atol=1e-5,
-    initial_factor=100,   # how much looser the first sweep is
-    rtol_scale=10.0,      # how much looser rtol is than atol
-    ksp_scale=1.0         # match KSP to SNES by default
-):
+def build_sdc_sweep_tols(k, base_rtol, early_factor, first_sweep_factor,
+                          negligible_atol=1e-50):
     """
-    Build sweep-dependent tolerances for SDC: loose early sweeps tightening to
-    final_atol on the last sweep. This is the lever the FWSW-SDC efficiency
-    argument rests on (cheap early sweeps, accurate final sweep), combined with
-    preconditioner/Jacobian reuse in the SDC solver settings.
-    """
-    if K == 1:
-        return [{
-            "snes_atol": final_atol,
-            "snes_rtol": final_atol * rtol_scale,
-            "ksp_atol": final_atol * ksp_scale,
-            "ksp_rtol": final_atol * ksp_scale,
-        }]
+    Build a per-sweep tolerance schedule for SDC, in three tiers:
+      - final sweep: base_rtol exactly (matches ARK4's target)
+      - first sweep: early_factor * first_sweep_factor * base_rtol
+        (loosest - the very first pass, working off the crudest guess)
+      - any sweeps in between: early_factor * base_rtol
 
-    ratio = (1 / initial_factor) ** (1 / (K - 1))
-    tolerances = []
-    for kk in range(K):
-        atol = final_atol * (initial_factor * (ratio ** kk))
-        tolerances.append({
-            "snes_atol": atol,
-            "snes_rtol": 1.0e-14,
-            "ksp_atol": atol * ksp_scale,
-            "ksp_rtol": 1.0e-14,
+    atol is negligible throughout (rtol is always the binding criterion,
+    matching how the flat baseline is set up). Degenerate cases (k=1: no
+    early sweeps at all; k=2: no room for a distinct "middle" tier, first
+    sweep uses early_factor*first_sweep_factor directly) fall out of the
+    same loop without special-casing.
+    """
+    tols = []
+    for kk in range(k):
+        if kk == k - 1:
+            factor = 1.0
+        elif kk == 0:
+            factor = early_factor * first_sweep_factor
+        else:
+            factor = early_factor
+        tols.append({
+            "snes_atol": negligible_atol,
+            "snes_rtol": base_rtol * factor,
+            "ksp_atol": negligible_atol,
+            "ksp_rtol": base_rtol * factor,
         })
-    return tolerances
+    return tols
 
 
 def dry_baroclinic_channel(
@@ -100,6 +137,9 @@ def dry_baroclinic_channel(
         M=dry_baroclinic_channel_defaults['M'],
         k=dry_baroclinic_channel_defaults['k'],
         qdelta_imp=dry_baroclinic_channel_defaults['qdelta_imp'],
+        rtol=dry_baroclinic_channel_defaults['rtol'],
+        early_factor=dry_baroclinic_channel_defaults['early_factor'],
+        first_sweep_factor=dry_baroclinic_channel_defaults['first_sweep_factor'],
 ):
 
     scheme = scheme.lower()
@@ -146,9 +186,7 @@ def dry_baroclinic_channel(
      distribution_parameters={
             "partition": True,
             "overlap_type": (DistributedMeshOverlapType.VERTEX, 1)
-    })   
-    #mesh = ExtrudedMesh(base_mesh, layers=nlayers, layer_height=H/nlayers)
-    #base_mesh = PeriodicRectangleMesh(nx, ny, Lx, Ly, "x", quadrilateral=True)
+    })
     mesh = ExtrudedMesh(base_mesh, layers=nlayers, layer_height=H/nlayers)
     domain = Domain(mesh, dt, "RTCF", element_order)
     x, y, z = SpatialCoordinate(mesh)
@@ -189,32 +227,42 @@ def dry_baroclinic_channel(
                          SplitDGUpwind(eqns, "rho"),
                          SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
 
-    # Predictor / base-scheme solver (Eisenstat-Walker, lagged PC/Jacobian).
-    nl_solver_parameters = {
+    # ------------------------------------------------------------------------ #
+    # Solver settings - ONE base dict, used (flat) by the predictor and
+    # ARK4, and used as the base pc/ksp-type settings for SDC (with
+    # sweep_tols overriding just the tolerance fields per sweep - see
+    # build_sdc_sweep_tols above). rtol is the binding criterion
+    # throughout (atol negligible); ksp_ew adapts the inner linear-solve
+    # tolerance automatically per Newton iteration.
+    # ------------------------------------------------------------------------ #
+    negligible_atol = 1e-50
+    solver_parameters = {
+        "snes_type": "newtonls",
         "snes_converged_reason": None,
-        "snes_lag_preconditioner_persists": None,
-        "snes_lag_preconditioner": -2,
-        "snes_lag_jacobian": -2,
-        "snes_lag_jacobian_persists": None,
-        'ksp_ew': None,
-        'ksp_ew_version': 1,
-        "ksp_ew_threshold": 1e-2,
-        "ksp_ew_rtol0": 1e-3,
+        "snes_monitor": None,
+        "snes_atol": negligible_atol,
+        "snes_rtol": rtol,
+        "td_lag_rebuild": 5,
         "mat_type": "matfree",
         "ksp_type": "gmres",
+        "ksp_ew": None,
+        "ksp_ew_version": 1,
+        "ksp_ew_threshold": 1e-2,
+        "ksp_ew_rtol0": 1e-3,
+        "ksp_norm_type": "unpreconditioned",
+        "ksp_atol": negligible_atol,
+        "ksp_rtol": rtol,
+        "ksp_max_it": 100,
+        "ksp_gmres_restart": 30,
         "ksp_converged_reason": None,
-        "ksp_atol": 1e-4,
-        "ksp_rtol": 1e-4,
-        "snes_atol": 1e-4,
-        "snes_rtol": 1e-4,
-        "ksp_max_it": 400,
+        "ksp_monitor_true_residual": None,
         "pc_type": "python",
         "pc_python_type": "firedrake.AssembledPC",
         "assembled": {
             "pc_type": "python",
             "pc_python_type": "firedrake.ASMStarPC",
             "pc_star": {
-                "construct_dim": 0,
+                "construct_dim": 1,
                 "sub_sub": {
                     "pc_type": "lu",
                     "pc_factor_mat_ordering_type": "rcm",
@@ -226,88 +274,14 @@ def dry_baroclinic_channel(
         },
     }
 
+    # Linear solver for the RHS mass-matrix inversion inside SDC's sweep
+    # loop (unrelated to the nonlinear tolerance discussion above).
     linear_solver_parameters = {
         'snes_type': 'ksponly',
         'ksp_rtol': 1e-7,
         'ksp_type': 'cg',
         'pc_type': 'bjacobi',
         'sub_pc_type': 'ilu'
-    }
-
-    # SDC sweep solver: lagged PC/Jacobian (reuse across sweeps), no EW.
-    # Per-sweep tolerances are supplied separately via sweep_tols.
-    sdc_settings = {
-        "snes_type": "newtonls",
-        "td_lag_rebuild": 1,
-        "ksp_monitor_true_residual": None,
-        "ksp_converged_reason": None,
-        "mat_type": "matfree",
-        "ksp_atol": 1e5,
-        "ksp_rtol": 1e-16,
-        "ksp_norm_type": "unpreconditioned",   # NEW — stop on the same quantity you're logging
-        "snes_atol": 1e6,
-        "snes_rtol": 1e-16,
-        "snes_stol": 0,                        # NEW — kill the SNORM_RELATIVE early-exit
-        "snes_max_it": 50,                     # NEW — see note below
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-        "assembled": {
-            "pc_type": "python",
-            "pc_python_type": "firedrake.ASMStarPC",
-            "pc_star": {
-                "construct_dim": 1,
-                "sub_sub": {
-                    "pc_type": "lu",
-                    "pc_factor_mat_ordering_type": "rcm",
-                    "pc_factor_reuse_ordering": None,
-                    "pc_factor_reuse_fill": None,
-                    "pc_factor_fill": 1.2
-                }
-            },
-        },
-    }
-    # ARK4 solver settings (mirrors the GW/W6 ARK4 runs).
-    ark4_settings = {
-        "snes_type": "newtonls",
-        "td_lag_rebuild": 5,
-        "ksp_monitor_true_residual": None,
-        "ksp_converged_reason": None,
-        "mat_type": "matfree",
-        "ksp_norm_type": "unpreconditioned",
-        "ksp_atol": 1e5,
-        "ksp_rtol": 1e-16,
-        "snes_atol": 1e6,
-        "snes_rtol": 1e-16,
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-        "assembled": {
-            "pc_type": "python",
-            "pc_python_type": "firedrake.ASMStarPC",
-            "pc_star": {
-                "construct_dim": 1,
-                "sub_sub": {
-                    "pc_type": "lu",
-                    "pc_factor_mat_ordering_type": "rcm",
-                    "pc_factor_reuse_ordering": None,
-                    "pc_factor_reuse_fill": None,
-                    "pc_factor_fill": 1.2
-                }
-            },
-        },
     }
 
     # ------------------------------------------------------------------------ #
@@ -317,25 +291,29 @@ def dry_baroclinic_channel(
         node_type = "LEGENDRE"
         quad_type = "GAUSS"
         qdelta_exp = "FE"
-        tols = build_sweep_tolerances(
-            K=k,
-            final_atol=1e6,            # matches ARK4's effective absolute tol
-            initial_factor=10**(k-1),   # ~one decade per sweep
-            rtol_scale=1.0e-1,
-            ksp_scale=1.0e-1
-        )
-        print(f"SDC sweep tolerances: {tols}")
         base_scheme = IMEX_Euler(
             domain, options=opts,
-            nonlinear_solver_parameters=sdc_settings,
+            nonlinear_solver_parameters=solver_parameters,
             linear_solver_parameters=linear_solver_parameters
         )
+        sweep_tols = build_sdc_sweep_tols(
+            k=k, base_rtol=rtol, early_factor=early_factor,
+            first_sweep_factor=first_sweep_factor,
+            negligible_atol=negligible_atol
+        )
+        if COMM_WORLD.rank == 0:
+            logger.info(
+                f"SDC: sweep_tols = {sweep_tols} "
+                f"(first sweep at {early_factor * first_sweep_factor}x rtol, "
+                f"middle sweeps at {early_factor}x rtol, final sweep at "
+                f"rtol={rtol} exactly, matching ARK4's target)."
+            )
         time_scheme = SDC(
             base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
             qdelta_exp, formulation="Z2N", final_update=True,
-            nonlinear_solver_parameters=sdc_settings,
+            nonlinear_solver_parameters=solver_parameters,
             linear_solver_parameters=linear_solver_parameters,
-            initial_guess="copy", sweep_tols=tols
+            initial_guess="copy", sweep_tols=sweep_tols
         )
         scheme_name = f"SDC_M{M}_K{k}"
 
@@ -373,7 +351,7 @@ def dry_baroclinic_channel(
         time_scheme = IMEXRungeKutta(
             domain, options=opts,
             butcher_imp=butcher_imp, butcher_exp=butcher_exp,
-            nonlinear_solver_parameters=ark4_settings,
+            nonlinear_solver_parameters=solver_parameters,
             linear_solver_parameters=linear_solver_parameters
         )
         scheme_name = "IMEX_ARK4"
@@ -493,6 +471,8 @@ def dry_baroclinic_channel(
         M_out = M if scheme == 'sdc' else 'NA'
         k_out = k if scheme == 'sdc' else 'NA'
         q_out = qdelta_imp if scheme == 'sdc' else 'NA'
+        early_factor_out = early_factor if scheme == 'sdc' else 'NA'
+        first_sweep_factor_out = first_sweep_factor if scheme == 'sdc' else 'NA'
         print(
             "RESULT,"
             f"scheme={scheme_name},"
@@ -506,6 +486,9 @@ def dry_baroclinic_channel(
             f"M={M_out},"
             f"k={k_out},"
             f"qdelta_imp={q_out},"
+            f"rtol={rtol},"
+            f"early_factor={early_factor_out},"
+            f"first_sweep_factor={first_sweep_factor_out},"
             f"ksp_its={ksp_its}"
         )
 
@@ -588,6 +571,39 @@ if __name__ == "__main__":
         type=str,
         choices=['BE', 'LU'],
         default=dry_baroclinic_channel_defaults['qdelta_imp']
+    )
+    parser.add_argument(
+        '--rtol',
+        help=(
+            "Shared snes_rtol/ksp_rtol target (atol negligible). For "
+            "ARK4 and the predictor this applies flat. For SDC this is "
+            "the FINAL sweep's target - earlier sweeps use "
+            "early_factor * rtol. Default matches ARK4's empirically "
+            "observed convergence point on this test case."
+        ),
+        type=float,
+        default=dry_baroclinic_channel_defaults['rtol']
+    )
+    parser.add_argument(
+        '--early_factor',
+        help=(
+            "SDC only: middle sweeps (not first, not last) use "
+            "early_factor * rtol as their snes_rtol/ksp_rtol target. "
+            "The final sweep always uses rtol exactly."
+        ),
+        type=float,
+        default=dry_baroclinic_channel_defaults['early_factor']
+    )
+    parser.add_argument(
+        '--first_sweep_factor',
+        help=(
+            "SDC only: the first sweep uses "
+            "early_factor * first_sweep_factor * rtol as its target - "
+            "an additional loosening on top of early_factor, since the "
+            "first sweep works off the crudest initial guess."
+        ),
+        type=float,
+        default=dry_baroclinic_channel_defaults['first_sweep_factor']
     )
     args, unknown = parser.parse_known_args()
 

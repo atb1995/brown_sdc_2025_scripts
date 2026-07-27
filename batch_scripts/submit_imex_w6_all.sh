@@ -5,13 +5,15 @@ set -euo pipefail
 
 SLURM_SCRIPT="$(dirname "$0")/run_imex_w6.slurm"
 
-SCHEMES=(imex_ark3 imex_ark4 imex_ark5 imex_ssp3)
-#SCHEMES=(imex_ark4)
+SCHEMES=(imex_ark3 imex_ark4 imex_ssp3)
+SCHEMES=(imex_ark4)
+SCHEMES=(imex_ssp3)
 DTS=(480 240 120 60 30)
 DTS=(360 240 120 60 30)
 DTS=(400 300)
 DTS=(450)
 DTS=(400 360 300 240 120 60 30)
+DTS=(30)
 total=$(( ${#SCHEMES[@]} * ${#DTS[@]} ))
 echo "Submitting ${total} jobs (${#SCHEMES[@]} schemes x ${#DTS[@]} dt values):"
 echo "  Schemes: ${SCHEMES[*]}"

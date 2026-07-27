@@ -37,6 +37,8 @@ skamarock_klemp_nonhydrostatic_defaults = {
     'M': 3,
     'k': 2,
     'qdelta_imp': 'LU',
+    'quad_type': 'GAUSS',
+    'final_update': True
 }
 
 def build_sweep_tolerances(
@@ -98,6 +100,8 @@ def skamarock_klemp_nonhydrostatic(
         M=skamarock_klemp_nonhydrostatic_defaults['M'],
         k=skamarock_klemp_nonhydrostatic_defaults['k'],
         qdelta_imp=skamarock_klemp_nonhydrostatic_defaults['qdelta_imp'],
+        quad_type=skamarock_klemp_nonhydrostatic_defaults['quad_type'],
+        final_update=skamarock_klemp_nonhydrostatic_defaults['final_update']
 ):
 
     # ------------------------------------------------------------------------ #
@@ -253,10 +257,9 @@ def skamarock_klemp_nonhydrostatic(
                              linear_solver_parameters=linear_solver_parameters)
     node_type = "LEGENDRE"
     qdelta_exp = "FE"
-    quad_type = "GAUSS"
 
     scheme = SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                 qdelta_exp, final_update=True, formulation="Z2N",
+                 qdelta_exp, final_update=final_update, formulation="Z2N",
                  nonlinear_solver_parameters=settings,
                  linear_solver_parameters=linear_solver_parameters,
                  initial_guess="copy", sweep_tols=tols)
@@ -355,6 +358,12 @@ if __name__ == "__main__":
     parser.add_argument('--qdelta_imp', type=str, choices=['BE', 'LU'],
                         default=skamarock_klemp_nonhydrostatic_defaults['qdelta_imp'],
                         help='Implicit QDelta matrix type for SDC (BE or LU)')
+    parser.add_argument('--quad_type', type=str, choices=['GAUSS', 'RADAU-RIGHT'],
+                        default=skamarock_klemp_nonhydrostatic_defaults['quad_type'],
+                        help='Quadrature type for SDC (GAUSS or RADAU-RIGHT)')
+    parser.add_argument('--final_update', action="store_true",
+                        default=skamarock_klemp_nonhydrostatic_defaults['final_update'],
+                        help='Whether to perform a final update in SDC')
     args, unknown = parser.parse_known_args()
 
     skamarock_klemp_nonhydrostatic(**vars(args))

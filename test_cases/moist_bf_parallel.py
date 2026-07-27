@@ -174,8 +174,8 @@ def moist_bryan_fritsch(
     node_type = "LEGENDRE"
     qdelta_exp = "PIC"
     quad_type = "RADAU-RIGHT"
-    k = 3
-    qdelta_imp = "MIN-SR-S"
+    k = 4
+    qdelta_imp = "MIN-SR-FLEX"
     scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
                         qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=settings,final_update=False, initial_guess="copy")
     # Time stepper

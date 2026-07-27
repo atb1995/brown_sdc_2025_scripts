@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=fwsw_fig4_baro
-#SBATCH --nodes=6
-#SBATCH --ntasks-per-node=40
+#SBATCH --nodes=4
+#SBATCH --ntasks-per-node=60
 #SBATCH --time=4:00:00
 #SBATCH --output=logs/fig4_dry_baroclinic_%j.log
 #SBATCH --mem=220G
