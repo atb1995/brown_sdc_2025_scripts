@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=sdc_w6
 #SBATCH --output=logs/sdc_w6_%j.out
-#SBATCH --time=04:00:00
+#SBATCH --time=06:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=24
 #SBATCH --mem=60G
