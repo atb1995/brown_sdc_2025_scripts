@@ -40,7 +40,7 @@ fi
 # -----------------------------------------
 NCELLS=128
 TMAX=86400.0   # 1 day
-CORES=12
+CORES=24
 dt="${DT}"
 dumpfreq=$(echo "$TMAX / $dt" | bc)
 dirname="williamson6_dt$(echo ${dt} | sed 's/\./p/')_C${NCELLS}_${SCHEME}"
@@ -55,7 +55,7 @@ mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR}/results/${dirname}"*
 
-RESULTS_CSV="results_time_vs_error_fwsw_paper_${SCHEME}_C${NCELLS}.csv"
+RESULTS_CSV="results_time_vs_error_paper_final_${SCHEME}_C${NCELLS}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
     echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s" > "${RESULTS_CSV}"
 fi

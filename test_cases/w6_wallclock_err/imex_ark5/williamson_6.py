@@ -1,6 +1,11 @@
 """
 The Rossby-Haurwitz Wave test case (6) of Williamson et al. 1992.
 """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from solver_settings import get_solver_settings, get_linear_solver_settings
+
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
 from firedrake import (
@@ -70,63 +75,8 @@ def williamson_6(
     eqns = split_continuity_form(eqns)
     transport_methods = [DGUpwind(eqns, "u"), DGUpwind(eqns, "D")]
 
-    settings = {
-        "snes_type": "newtonls",
-        "mat_type": "aij",
-        "snes_atol": 1e-5,
-        "snes_rtol": 1e-6,
-        "ksp_atol": 1e-5,
-        "ksp_rtol": 1e-6,
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-
-        "assembled_pc_star_sub_sub_pc_type": "lu",
-    }
-    settings = {
-        "snes_type": "newtonls",
-        "mat_type": "aij",
-        "ksp_atol": 1e7,
-        "ksp_rtol": 1e-4,
-        "snes_atol": 1e7,
-        "snes_rtol": 1e-4,
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-        "assembled_pc_star_sub_sub_pc_factor_mat_ordering_type": "rcm",
-        "assembled_pc_star_sub_sub_pc_factor_reuse_ordering": None,
-        "assembled_pc_star_sub_sub_pc_factor_reuse_fill": None,
-        "assembled_pc_star_sub_sub_pc_factor_fill": 1.2
-    }
-    linear_solver_parameters = {
-        'snes_type': 'ksponly',
-        'ksp_rtol': 1e-7,
-        'ksp_type': 'cg',
-        'pc_type': 'bjacobi',
-        'sub_pc_type': 'ilu'
-    }
+    solver_parameters = get_solver_settings(construct_dim=0)
+    linear_solver_parameters = get_linear_solver_settings()
 
     eqns.label_terms(lambda t: t.has_label(transport), explicit)
     eqns.label_terms(lambda t: not t.has_label(time_derivative) and not t.has_label(explicit), implicit)
@@ -143,7 +93,7 @@ def williamson_6(
     butcher_imp = np.vstack([A_imp, b_imp_row])
     butcher_exp = np.vstack([A_exp, b_exp_row])
 
-    scheme = IMEXRungeKutta(domain, butcher_imp=butcher_imp, butcher_exp=butcher_exp,nonlinear_solver_parameters=settings, linear_solver_parameters=linear_solver_parameters)
+    scheme = IMEXRungeKutta(domain, butcher_imp=butcher_imp, butcher_exp=butcher_exp, nonlinear_solver_parameters=solver_parameters, linear_solver_parameters=linear_solver_parameters)
     stepper = Timestepper(eqns, scheme, io, transport_methods)
 
     # ------------------------------------------------------------------------ #

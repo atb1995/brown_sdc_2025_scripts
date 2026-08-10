@@ -21,6 +21,9 @@ export GUSTO_ENV=/home/u35z/alexbrown.u35z/gusto_apr26/venv-gusto
 export PETSC_DIR=~/gusto_apr26/petsc PETSC_ARCH=arch-firedrake-default
 export LIBSUPERMESH_DIR=$GUSTO_ENV/lib/python3.11/site-packages/libsupermesh
 export LD_LIBRARY_PATH=$PETSC_DIR/$PETSC_ARCH/lib:$LIBSUPERMESH_DIR/lib:$LD_LIBRARY_PATH
+export PYOP2_CACHE_DIR="/tmp/pyop2-cache-${SLURM_JOB_ID}"
+export FIREDRAKE_TSFC_KERNEL_CACHE_DIR="/tmp/tsfc-cache-${SLURM_JOB_ID}"
+mkdir -p "$PYOP2_CACHE_DIR" "$FIREDRAKE_TSFC_KERNEL_CACHE_DIR"
 source $GUSTO_ENV/bin/activate
 export OMP_NUM_THREADS=1
 
@@ -57,7 +60,7 @@ mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR}/results/${dirname}"*
 
-RESULTS_CSV="results_time_vs_error_fwsw_paper_${SCHEME}_${NCOLUMNS}x${NLAYERS}.csv"
+RESULTS_CSV="results_time_vs_error_paper_final_${SCHEME}_${NCOLUMNS}x${NLAYERS}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
     echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s,ksp_its" > "${RESULTS_CSV}"
 fi
@@ -80,6 +83,7 @@ srun --ntasks="${CORES}" \
          --tmax      "${TMAX}"     \
          --dumpfreq  "${dumpfreq}" \
          --dirname   "${dirname}"  \
+         -log_view \
      2>&1 | tee "${OUTLOG}"
 
 # -----------------------------------------

@@ -7,6 +7,11 @@ latent heating from condensation.
 
 This setup uses a vertical slice with the order 1 finite elements.
 """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from solver_settings import get_solver_settings, build_sdc_sweep_tols, get_linear_solver_settings
+
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
 from firedrake import (
@@ -118,66 +123,8 @@ def moist_bryan_fritsch(
         DGUpwind(eqns, "water_vapour", ibp=SUPGOptions.ibp), DGUpwind(eqns, "cloud_water", ibp=SUPGOptions.ibp) 
     ]
 
-    nl_solver_parameters = {
-    "snes_converged_reason": None,
-    "snes_lag_preconditioner_persists":None,
-    "snes_lag_preconditioner":-2,
-    "snes_lag_jacobian": -2,
-    "snes_lag_jacobian_persists": None,
-    'ksp_ew': None,
-    'ksp_ew_version': 1,
-    "ksp_ew_threshold": 1e-2,
-    "ksp_ew_rtol0": 1e-3,
-    "mat_type": "matfree",
-    "ksp_type": "gmres",
-    "ksp_converged_reason": None,
-    "ksp_atol": 1e-4,
-    "ksp_rtol": 1e-4,
-    "snes_atol": 1e-4,
-    "snes_rtol": 1e-4,
-    "ksp_max_it": 400,
-    "pc_type": "python",
-    "pc_python_type": "firedrake.AssembledPC","assembled": {
-        "pc_type": "python",
-        "pc_python_type": "firedrake.ASMStarPC",
-        "pc_star": {
-            "construct_dim": 0,
-            "sub_sub": {
-                "pc_type": "lu",
-                "pc_factor_mat_ordering_type": "rcm",
-                "pc_factor_reuse_ordering": None,
-                "pc_factor_reuse_fill": None,
-                "pc_factor_fill": 1.2
-            }
-        },
-    },}
-    settings = {
-        "snes_type": "newtonls",
-        "td_lag_rebuild": 5,
-        "mat_type": "aij",
-        "ksp_atol": 1e-5,
-        "ksp_rtol": 1e-4,
-        "snes_atol": 1e-5,
-        "snes_rtol": 1e-4,
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-        "assembled_pc_star_sub_sub_pc_factor_mat_ordering_type": "rcm",
-        "assembled_pc_star_sub_sub_pc_factor_reuse_ordering": None,
-        "assembled_pc_star_sub_sub_pc_factor_reuse_fill": None,
-        "assembled_pc_star_sub_sub_pc_factor_fill": 1.2
-    }
+    nl_solver_parameters = get_solver_settings(construct_dim=0, base_rtol=1e-6, negligible_atol=1e-7)
+    linear_solver_parameters = get_linear_solver_settings()
     physics_schemes = [SaturationAdjustment(eqns)]
     eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport, source_label)), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
@@ -190,8 +137,13 @@ def moist_bryan_fritsch(
     M = 2
     k = 3
     qdelta_imp = "LU"
-    scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp, formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
+    sweep_tols = build_sdc_sweep_tols(k)
+    scheme = SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
+                 qdelta_exp, formulation="Z2N",
+                 nonlinear_solver_parameters=nl_solver_parameters,
+                 linear_solver_parameters=linear_solver_parameters,
+                 final_update=True, initial_guess="copy",
+                 sweep_tols=sweep_tols)
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods, physics_parametrisations=physics_schemes)
 

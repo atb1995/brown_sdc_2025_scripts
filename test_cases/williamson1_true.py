@@ -54,7 +54,7 @@ solver_parameters = {'snes_type': 'ksponly',
                      'pc_type': 'bjacobi',
                      'sub_pc_type': 'ilu'}
 
-scheme = SSPRK3(domain, solver_parameters=solver_parameters)
+scheme = RK4(domain, solver_parameters=solver_parameters)
 transport_methods = [DGUpwind(eqns, "D")]
 stepper = PrescribedTransport(eqns, scheme, io, prescribed_transporting_velocity=False,
                                transport_method=transport_methods)

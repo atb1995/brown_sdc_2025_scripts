@@ -1,6 +1,11 @@
 """
 The Rossby-Haurwitz Wave test case (6) of Williamson et al. 1992.
 """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from solver_settings import get_solver_settings
+
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
 from firedrake import (
@@ -62,44 +67,7 @@ def williamson_6(
     eqns = split_continuity_form(eqns)
     transport_methods = [DGUpwind(eqns, "u"), DGUpwind(eqns, "D")]
 
-    settings = {
-        "snes_converged_reason": None,
-        "snes_lag_preconditioner_persists": None,
-        "snes_lag_preconditioner": -2,
-        "snes_lag_jacobian": -2,
-        "snes_lag_jacobian_persists": None,
-        "snes_ksp_ew": None,
-        "snes_ksp_ew_version": 2,
-        "snes_ksp_ew_rtol0": 1e-2,
-        "snes_ksp_ew_threshold": 5e-5,
-        "mat_type": "aij",
-        "pmat_type": "aij",
-        "ksp_type": "gmres",
-        "ksp_gmres_restart": 100,
-        "ksp_converged_reason": None,
-        "ksp_atol": 1e-6,
-        "ksp_rtol": 1e-6,
-        "snes_atol": 1e-5,
-        "snes_rtol": 1e-5,
-        "ksp_max_it": 400,
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-        "assembled": {
-            "pc_type": "python",
-            "pc_python_type": "firedrake.ASMStarPC",
-            "pc_star": {
-                "construct_dim": 0,
-                "sub_sub": {
-                    "pc_type": "ilu",
-                    "pc_factor_levels": 1,
-                    "pc_factor_mat_ordering_type": "rcm",
-                    "pc_factor_reuse_ordering": None,
-                    "pc_factor_reuse_fill": None,
-                    "pc_factor_fill": 1.0
-                }
-            },
-        },
-    }
+    solver_parameters = get_solver_settings(construct_dim=0)
 
     eqns.label_terms(lambda t: t.has_label(transport), explicit)
     eqns.label_terms(lambda t: not t.has_label(time_derivative) and not t.has_label(explicit), implicit)
@@ -111,7 +79,7 @@ def williamson_6(
     butcher_imp = np.vstack([A_imp, b_imp.reshape(1, -1)])
     butcher_exp = np.vstack([A_exp, b_exp.reshape(1, -1)])
 
-    scheme = IMEXRungeKutta(domain, butcher_imp=butcher_imp, butcher_exp=butcher_exp, options=opts, nonlinear_solver_parameters=settings)
+    scheme = IMEXRungeKutta(domain, butcher_imp=butcher_imp, butcher_exp=butcher_exp, options=opts, nonlinear_solver_parameters=solver_parameters)
     stepper = Timestepper(eqns, scheme, io, transport_methods)
 
     # ------------------------------------------------------------------------ #

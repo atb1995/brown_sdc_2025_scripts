@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=fwsw_fig4_baro
-#SBATCH --nodes=4
-#SBATCH --ntasks-per-node=60
-#SBATCH --time=4:00:00
+#SBATCH --nodes=6
+#SBATCH --ntasks-per-node=40
+#SBATCH --time=03:00:00
 #SBATCH --output=logs/fig4_dry_baroclinic_%j.log
 #SBATCH --mem=220G
 #SBATCH --distribution=block:block
@@ -24,7 +24,10 @@ export LIBSUPERMESH_DIR=$GUSTO_ENV/lib/python3.11/site-packages/libsupermesh
 export HDF5_MPI=ON
 export HDF5_DIR=~/gusto_apr26/petsc/arch-firedrake-default
 export NETCDF4_DIR=~/gusto_apr26/petsc/arch-firedrake-default
-export XDG_CACHE_HOME=/projects/u35z/cache
+export XDG_CACHE_HOME=/tmp/cache-${SLURM_JOB_ID}
+export PYOP2_CACHE_DIR="/tmp/pyop2-cache-${SLURM_JOB_ID}"
+export FIREDRAKE_TSFC_KERNEL_CACHE_DIR="/tmp/tsfc-cache-${SLURM_JOB_ID}"
+mkdir -p "$XDG_CACHE_HOME" "$PYOP2_CACHE_DIR" "$FIREDRAKE_TSFC_KERNEL_CACHE_DIR"
 export LD_LIBRARY_PATH=$PETSC_DIR/$PETSC_ARCH/lib:$LIBSUPERMESH_DIR/lib:$LD_LIBRARY_PATH
 export OMP_NUM_THREADS=1
 source $GUSTO_ENV/bin/activate
@@ -44,9 +47,14 @@ NX=200
 NY=30
 NLAYERS=30
 DT=1800
+
+NX=200
+NY=30
+NLAYERS=30
+DT=1800
 TMAX=1036800
 DUMPFREQ=48
-DIRNAME="dry_baro_channel"
+DIRNAME="dry_baro_channel_test"
 M=3
 K=3
 QDELTA_IMP=LU
@@ -59,11 +67,14 @@ if [ ! -f "${RESULTS_CSV}" ]; then
 fi
 
 OUTLOG="logs/dry_baroclinic_${SCHEME}_${SLURM_JOB_ID}.log"
+mkdir -p "$(dirname "${OUTLOG}")"
 
 SCHEME_ARGS=()
 if [ "${SCHEME}" = "sdc" ]; then
   SCHEME_ARGS=(--M "${M}" --k "${K}" --qdelta_imp "${QDELTA_IMP}")
 fi
+
+#srun -n 1 python dry_baroclinic_channel.py --scheme "${SCHEME}" --nx 4 --ny 4 --nlayers 8 --dt "${DT}" --tmax 1800 --dumpfreq "${DUMPFREQ}" --dirname dry_baro_channel_warmup "${SCHEME_ARGS[@]}"
 
 echo "Starting dry_baroclinic_channel scheme=${SCHEME} at $(date)"
 echo ">>> nx=${NX} ny=${NY} nlayers=${NLAYERS} dt=${DT} tmax=${TMAX} dumpfreq=${DUMPFREQ}"
@@ -78,6 +89,7 @@ srun python dry_baroclinic_channel.py \
   --dumpfreq "${DUMPFREQ}" \
   --dirname  "${DIRNAME}"  \
   "${SCHEME_ARGS[@]}"      \
+  -log_view \
   2>&1 | tee "${OUTLOG}"
 
 echo "Finished dry_baroclinic_channel scheme=${SCHEME} at $(date)"

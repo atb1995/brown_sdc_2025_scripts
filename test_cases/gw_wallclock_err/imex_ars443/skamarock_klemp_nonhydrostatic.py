@@ -11,6 +11,11 @@ can be run with and without a hydrostatic switch.
 Potential temperature is transported using SUPG, and the degree 1 elements are
 used.
 """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from solver_settings import get_solver_settings, get_linear_solver_settings
+
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
 import itertools
@@ -144,67 +149,8 @@ def skamarock_klemp_nonhydrostatic(
                     SplitDGUpwind(eqns, "rho"),
                     SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
 
-    nl_solver_parameters = {
-    "snes_converged_reason": None,
-    "snes_lag_preconditioner_persists":None,
-    "snes_lag_preconditioner":-2,
-    "snes_lag_jacobian": -2,
-    "snes_lag_jacobian_persists": None,
-    'ksp_ew': None,
-    'ksp_ew_version': 1,
-    "ksp_ew_threshold": 1e-2,
-    "ksp_ew_rtol0": 1e-3,
-    "mat_type": "aij",
-    "ksp_type": "gmres",
-    "ksp_converged_reason": None,
-    "ksp_atol": 1e-4,
-    "ksp_rtol": 1e-4,
-    "snes_atol": 1e-4,
-    "snes_rtol": 1e-4,
-    "ksp_max_it": 400,
-    "pc_type": "python",
-    "pc_python_type": "firedrake.AssembledPC","assembled": {
-        "pc_type": "python",
-        "pc_python_type": "firedrake.ASMStarPC",
-        "pc_star": {
-            "construct_dim": 0,
-            "sub_sub": {
-                "pc_type": "lu",
-                "pc_factor_mat_ordering_type": "rcm",
-                "pc_factor_reuse_ordering": None,
-                "pc_factor_reuse_fill": None,
-                "pc_factor_fill": 1.2
-            }
-        },
-    },}
-    linear_solver_parameters = {'snes_type': 'ksponly',
-                            'ksp_rtol': 1e-5,
-                            'ksp_rtol': 1e-7,
-                            'ksp_type': 'cg',
-                            'pc_type': 'bjacobi',
-                            'sub_pc_type': 'ilu'}
-    settings = {
-        "snes_type": "newtonls",
-        "imex_lag_jacobian":None,
-        "imex_lag_preconditioner":None,
-        "mat_type": "aij",
-        "ksp_atol": 1e-5,
-        "ksp_rtol": 1e-4,
-        "snes_atol": 1e-5,
-        "snes_rtol": 1e-4,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-
-        "assembled_pc_star_sub_sub_pc_type": "lu",
-    }
+    solver_parameters = get_solver_settings(construct_dim=0)
+    linear_solver_parameters = get_linear_solver_settings()
     eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport)), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
@@ -212,7 +158,7 @@ def skamarock_klemp_nonhydrostatic(
     butcher_imp=np.array([[0.0, 0.0, 0.0, 0.0, 0.0],[0.0, 1/2, 0.0, 0.0, 0.0], [0.0, 1/6, 1/2, 0.0, 0.0], [0.0, -1/2, 1/2, 1/2, 0.0], [0.0, 3/2, -3/2, 1/2, 1/2], [0, 3/2, -3/2, 1/2, 1/2]])
     butcher_exp=np.array([[0.0, 0.0, 0.0, 0.0, 0.0], [0.5, 0.0, 0.0, 0.0, 0.0], [11/18, 1/18, 0.0, 0.0, 0.0], [5/6, -5/6, 1/2, 0.0, 0.0], [1/4, 7/4, 3/4, -7/4, 0.0], [1/4, 7/4, 3/4, -7/4, 0.0]])
 
-    scheme = IMEXRungeKutta(domain, options=opts, butcher_imp=butcher_imp, butcher_exp=butcher_exp, nonlinear_solver_parameters=settings, linear_solver_parameters=linear_solver_parameters)
+    scheme = IMEXRungeKutta(domain, options=opts, butcher_imp=butcher_imp, butcher_exp=butcher_exp, nonlinear_solver_parameters=solver_parameters, linear_solver_parameters=linear_solver_parameters)
     stepper = Timestepper(eqns, scheme, io, transport_methods )
 
 
