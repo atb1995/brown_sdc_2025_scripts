@@ -40,6 +40,15 @@ if [ -z "${SCHEME:-}" ]; then
   exit 1
 fi
 
+case "${SCHEME}" in
+  sdc|sdc33_gauss|sdc22_gauss|sdc22_radau|ark3|ark4|ssp3) ;;
+  *)
+    echo "ERROR: Unsupported SCHEME='${SCHEME}'." >&2
+    echo "Valid values: sdc, sdc33_gauss, sdc22_gauss, sdc22_radau, ark3, ark4, ssp3" >&2
+    exit 1
+    ;;
+esac
+
 # -----------------------------------------
 # User configuration
 # -----------------------------------------
@@ -54,7 +63,7 @@ NLAYERS=30
 DT=1800
 TMAX=1036800
 DUMPFREQ=48
-DIRNAME="dry_baro_channel_test"
+DIRNAME="dry_baro_channel_paper"
 M=3
 K=3
 QDELTA_IMP=LU
@@ -63,21 +72,29 @@ cd /projects/u35z/brown_sdc_2025_scripts/test_cases
 
 RESULTS_CSV="results_dry_baroclinic.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
-  echo "scheme,dt_s,tmax_s,nx,ny,nlayers,elapsed_s,ncores_total,M,k,qdelta_imp,ksp_its" > "${RESULTS_CSV}"
+  echo "scheme,dt_s,tmax_s,nx,ny,nlayers,elapsed_s,ncores_total,M,k,qdelta_imp,quad_type,rtol,ksp_its,snes_its" > "${RESULTS_CSV}"
 fi
 
 OUTLOG="logs/dry_baroclinic_${SCHEME}_${SLURM_JOB_ID}.log"
 mkdir -p "$(dirname "${OUTLOG}")"
 
 SCHEME_ARGS=()
-if [ "${SCHEME}" = "sdc" ]; then
-  SCHEME_ARGS=(--M "${M}" --k "${K}" --qdelta_imp "${QDELTA_IMP}")
+if [[ "${SCHEME}" == sdc* ]]; then
+  SCHEME_ARGS=(--qdelta_imp "${QDELTA_IMP}")
+  if [ "${SCHEME}" = "sdc" ]; then
+    SCHEME_ARGS+=(--M "${M}" --k "${K}")
+  fi
 fi
 
 #srun -n 1 python dry_baroclinic_channel.py --scheme "${SCHEME}" --nx 4 --ny 4 --nlayers 8 --dt "${DT}" --tmax 1800 --dumpfreq "${DUMPFREQ}" --dirname dry_baro_channel_warmup "${SCHEME_ARGS[@]}"
-
-echo "Starting dry_baroclinic_channel scheme=${SCHEME} at $(date)"
-echo ">>> nx=${NX} ny=${NY} nlayers=${NLAYERS} dt=${DT} tmax=${TMAX} dumpfreq=${DUMPFREQ}"
+# echo "Warming up JIT cache on all allocated nodes..."
+# srun -N "${SLURM_NNODES}" --ntasks-per-node=1 python dry_baroclinic_channel.py \
+#   --scheme "${SCHEME}" --nx 20 --ny 20 --nlayers 8 --dt "${DT}" \
+#   --tmax 1800 --dumpfreq "${DUMPFREQ}" --dirname dry_baro_channel_warmup \
+#   "${SCHEME_ARGS[@]}"
+# echo "Warmup complete at $(date)"
+# echo "Starting dry_baroclinic_channel scheme=${SCHEME} at $(date)"
+# echo ">>> nx=${NX} ny=${NY} nlayers=${NLAYERS} dt=${DT} tmax=${TMAX} dumpfreq=${DUMPFREQ}"
 
 srun python dry_baroclinic_channel.py \
   --scheme   "${SCHEME}"   \

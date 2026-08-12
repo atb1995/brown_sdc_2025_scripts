@@ -12,13 +12,12 @@ SETTINGS=(
 "2 2 GAUSS True"
 "3 3 GAUSS True"
 )
-SETTINGS=(
-"3 3 GAUSS True"
-)
 # SETTINGS=(
-# "2 2 RADAU-RIGHT False"
-# "2 2 GAUSS True"
+# "3 3 GAUSS True"
 # )
+SETTINGS=(
+"2 2 GAUSS True"
+)
 # SETTINGS=(
 #     "2 2 RADAU-RIGHT False"
 # )
@@ -28,7 +27,7 @@ SETTINGS=(
 QDELTA_IMPS=(LU)
 
 DTS=(400 360 300 240 120 60 30)
-#DTS=(30)
+DTS=(240)
 total=$(( ${#SETTINGS[@]} * ${#QDELTA_IMPS[@]} * ${#DTS[@]} ))
 echo "Submitting ${total} jobs (${#SETTINGS[@]} (M,K,quad_type,final_update) settings x ${#QDELTA_IMPS[@]} qdelta_imp x ${#DTS[@]} dt values):"
 echo "  settings:    ${SETTINGS[*]}"

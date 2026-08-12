@@ -129,7 +129,12 @@ def williamson_6(
     eqns.label_terms(lambda t:  t.has_label(transport), explicit)
     solver_parameters = get_solver_settings(construct_dim=0)
     linear_solver_parameters = get_linear_solver_settings()
-    sweep_tols = build_sdc_sweep_tols(k)
+    if k ==2:
+        sweep_tols = build_sdc_sweep_tols(k, sweep_tol_tail=[1e-5, 1e-6])
+    elif k == 3:
+        sweep_tols = build_sdc_sweep_tols(k, sweep_tol_tail=[1e-5, 5e-5, 1e-6])
+    else:
+        sweep_tols = build_sdc_sweep_tols(k)
     base_scheme = IMEX_Euler(domain, nonlinear_solver_parameters=solver_parameters, linear_solver_parameters=linear_solver_parameters)
     node_type = "LEGENDRE"
     qdelta_exp = "FE"

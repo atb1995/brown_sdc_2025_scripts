@@ -92,7 +92,7 @@ def get_linear_solver_settings():
     }
 
 
-def build_sdc_sweep_tols(k):
+def build_sdc_sweep_tols(k, sweep_tol_tail=_SWEEP_TOL_TAIL, negligible_atol=_NEGLIGIBLE_ATOL, final_ksp_rtol = False):
     """
     Build per-sweep solver tolerances for SDC with k sweeps.
 
@@ -109,19 +109,31 @@ def build_sdc_sweep_tols(k):
     k=4  -> [1e-4, 1e-4, 1e-5, 1e-6]
     k=5  -> [1e-4, 1e-4, 1e-4, 1e-5, 1e-6]
     """
-    n = len(_SWEEP_TOL_TAIL)
-    final_rtol = _SWEEP_TOL_TAIL[-1]
+    n = len(sweep_tol_tail)
+    final_rtol = sweep_tol_tail[-1]
     if k <= n:
-        rtols = _SWEEP_TOL_TAIL[-k:]
+        rtols = sweep_tol_tail[-k:]
     else:
-        rtols = [_SWEEP_TOL_TAIL[0]] * (k - n) + _SWEEP_TOL_TAIL
-    return [
+        rtols = [sweep_tol_tail[0]] * (k - n) + sweep_tol_tail
+    if final_ksp_rtol:
+        tols = [
         {
-            "snes_atol": _NEGLIGIBLE_ATOL,
+            "snes_atol": negligible_atol,
             "snes_rtol": rtol,
-            "ksp_atol": _NEGLIGIBLE_ATOL,
+            "ksp_atol": negligible_atol,
+            "ksp_rtol": final_rtol,
+        }
+        for rtol in rtols
+    ]
+    else:
+        tols = [
+        {
+            "snes_atol": negligible_atol,
+            "snes_rtol": rtol,
+            "ksp_atol": negligible_atol,
             "ksp_rtol": rtol,
         }
         for rtol in rtols
     ]
+    return tols
 

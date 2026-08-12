@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=5
-#SBATCH --time=04:00:00
+#SBATCH --ntasks-per-node=10
+#SBATCH --time=08:00:00
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --error=logs/%x_%j.err
 #SBATCH --mem=220G
@@ -37,6 +37,6 @@ if [ -z "$SCRIPT" ]; then
 fi
 
 echo "Starting $SCRIPT $ARGS at $(date)"
-srun --ntasks=5 python "$SCRIPT" $ARGS
+srun --ntasks=10 python "$SCRIPT" $ARGS
 echo "Finished $SCRIPT $ARGS at $(date)"
 

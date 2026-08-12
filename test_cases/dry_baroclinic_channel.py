@@ -10,8 +10,13 @@ The setup here is for the order 1 finite elements, in a 3D slice which is
 periodic in the x direction but with rigid walls in the y direction.
 
 A single time integrator is selected via --scheme:
-    sdc   : FWSW-SDC, (M, k), with an early-sweep rtol taper
-    ark4  : IMEX ARK4 (Kennedy & Carpenter ARK4(3)6L[2]SA)
+    sdc          : FWSW-SDC, user-specified (M, k, quad_type)
+    sdc33_gauss  : FWSW-SDC preset, (M, k, quad_type) = (3, 3, GAUSS)
+    sdc22_gauss  : FWSW-SDC preset, (M, k, quad_type) = (2, 2, GAUSS)
+    sdc22_radau  : FWSW-SDC preset, (M, k, quad_type) = (2, 2, RADAU-RIGHT)
+    ark3         : IMEX ARK3 (Kennedy & Carpenter ARK3(2)4L[2]SA)
+    ark4         : IMEX ARK4 (Kennedy & Carpenter ARK4(3)6L[2]SA)
+    ssp3         : IMEX SSP3
 
 
 """
@@ -44,7 +49,7 @@ import numpy as np
 from mpi4py import MPI
 
 dry_baroclinic_channel_defaults = {
-    'scheme': 'sdc',           # 'sdc' or 'ark4'
+    'scheme': 'sdc33_gauss',   # see --scheme help for available presets
     'nx': 200,                 # number of columns in x-direction
     'ny': 30,                  # number of columns in y-direction
     'nlayers': 30,             # number of layers in mesh
@@ -55,6 +60,8 @@ dry_baroclinic_channel_defaults = {
     'M': 3,                    # SDC nodes
     'k': 3,                    # SDC sweeps
     'qdelta_imp': 'LU',        # SDC implicit Qdelta
+    'quad_type': 'GAUSS',      # SDC quadrature type
+    
 }
 dry_baroclinic_channel_defaults['rtol'] = 1e-6  # used in RESULT output only
 
@@ -71,12 +78,14 @@ def dry_baroclinic_channel(
         M=dry_baroclinic_channel_defaults['M'],
         k=dry_baroclinic_channel_defaults['k'],
         qdelta_imp=dry_baroclinic_channel_defaults['qdelta_imp'],
+        quad_type=dry_baroclinic_channel_defaults['quad_type'],
 ):
     rtol = 1e-6  # standardised; set in solver_settings.py
 
     scheme = scheme.lower()
-    if scheme not in ('sdc', 'ark4'):
-        raise ValueError(f"--scheme must be 'sdc' or 'ark4', got {scheme!r}")
+    valid_schemes = ('sdc', 'sdc33_gauss', 'sdc22_gauss', 'sdc22_radau', 'ark3', 'ark4', 'ssp3')
+    if scheme not in valid_schemes:
+        raise ValueError(f"--scheme must be one of {valid_schemes}, got {scheme!r}")
 
     # ------------------------------------------------------------------------ #
     # Parameters for test case
@@ -117,11 +126,13 @@ def dry_baroclinic_channel(
      nx, ny, Lx, Ly, "x", quadrilateral=True,
      distribution_parameters={
             "partition": True,
-            "overlap_type": (DistributedMeshOverlapType.VERTEX, 1)
+            "overlap_type": (DistributedMeshOverlapType.VERTEX, 1),
+            "partitioner_type": "parmetis"
     })
     mesh = ExtrudedMesh(base_mesh, layers=nlayers, layer_height=H/nlayers)
     domain = Domain(mesh, dt, "RTCF", element_order)
     x, y, z = SpatialCoordinate(mesh)
+
 
     # Equation
     params = CompressibleParameters(mesh=mesh, Omega=omega*sin(phi0))
@@ -159,16 +170,66 @@ def dry_baroclinic_channel(
                          SplitDGUpwind(eqns, "rho"),
                          SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
 
-    solver_parameters = get_solver_settings(construct_dim=0, base_rtol=1e-6, negligible_atol=1e-7)
+    negligible_atol = 1e-7
+    base_rtol = 1e-6
+    
+    solver_parameters = {
+        "snes_type": "newtonls",
+        "snes_linesearch_type": "basic",
+        "snes_converged_reason": None,
+        "snes_monitor": None,
+        "snes_atol": negligible_atol,
+        "snes_rtol": base_rtol,
+        "td_lag_rebuild": 5,
+        "mat_type": "aij",
+        "ksp_type": "gmres",
+        "ksp_norm_type": "unpreconditioned",
+        "ksp_atol": negligible_atol,
+        "ksp_rtol": base_rtol,
+        "ksp_max_it": 100,
+        "ksp_gmres_restart": 30,
+        "ksp_converged_reason": None,
+        "ksp_monitor_true_residual": None,
+        "pc_type": "python",
+        "pc_python_type": "firedrake.AssembledPC",
+        "assembled": {
+            "pc_type": "python",
+            "pc_python_type": "firedrake.ASMStarPC",
+            "ksp_converged_reason": None,
+            "ksp_monitor_true_residual": None,
+            "pc_star": {
+                "construct_dim": 0,
+                "sub_sub": {
+                    "pc_type": "lu",
+                    "pc_factor_mat_ordering_type": "rcm",
+                    "pc_factor_reuse_ordering": None,
+                    "pc_factor_reuse_fill": None,
+                    "pc_factor_fill": 1.2,
+                },
+            },
+        },
+    }
 
     # Linear solver for the RHS mass-matrix inversion inside SDC's sweep loop.
     linear_solver_parameters = get_linear_solver_settings()
     # ------------------------------------------------------------------------ #
     # Time stepper
     # ------------------------------------------------------------------------ #
-    if scheme == 'sdc':
+    if scheme in ('sdc', 'sdc33_gauss', 'sdc22_gauss', 'sdc22_radau'):
+        if scheme == 'sdc33_gauss':
+            M = 3
+            k = 3
+            quad_type = 'GAUSS'
+        elif scheme == 'sdc22_gauss':
+            M = 2
+            k = 2
+            quad_type = 'GAUSS'
+        elif scheme == 'sdc22_radau':
+            M = 2
+            k = 2
+            quad_type = 'RADAU-RIGHT'
+
         node_type = "LEGENDRE"
-        quad_type = "GAUSS"
         qdelta_exp = "FE"
         base_scheme = IMEX_Euler(
             domain, options=opts,
@@ -189,9 +250,23 @@ def dry_baroclinic_channel(
             linear_solver_parameters=linear_solver_parameters,
             initial_guess="copy", sweep_tols=sweep_tols
         )
-        scheme_name = f"SDC_M{M}_K{k}"
+        scheme_name = f"SDC_M{M}_K{k}_{qdelta_imp}_{quad_type}"
 
-    else:  # ark4
+    elif scheme == 'ark3':
+        from qmat.qcoeff.butcher import ARK324L2SAERK, ARK324L2SAESDIRK
+        erk = ARK324L2SAERK()
+        dirk = ARK324L2SAESDIRK()
+        butcher_imp = np.vstack([dirk.A, dirk.b.reshape(1, -1)])
+        butcher_exp = np.vstack([erk.A, erk.b.reshape(1, -1)])
+        time_scheme = IMEXRungeKutta(
+            domain, options=opts,
+            butcher_imp=butcher_imp, butcher_exp=butcher_exp,
+            nonlinear_solver_parameters=solver_parameters,
+            linear_solver_parameters=linear_solver_parameters
+        )
+        scheme_name = "IMEX_ARK3"
+
+    elif scheme == 'ark4':
         # Kennedy & Carpenter ARK4(3)6L[2]SA
         butcher_imp = np.array(
             [
@@ -229,6 +304,14 @@ def dry_baroclinic_channel(
             linear_solver_parameters=linear_solver_parameters
         )
         scheme_name = "IMEX_ARK4"
+
+    else:  # ssp3
+        time_scheme = IMEX_SSP3(
+            domain, options=opts,
+            nonlinear_solver_parameters=solver_parameters,
+            linear_solver_parameters=linear_solver_parameters
+        )
+        scheme_name = "IMEX_SSP3"
 
     # Time stepper
     stepper = Timestepper(eqns, time_scheme, io, transport_methods)
@@ -343,9 +426,11 @@ def dry_baroclinic_channel(
 
     if COMM_WORLD.rank == 0:
         ncores_total = COMM_WORLD.size
-        M_out = M if scheme == 'sdc' else 'NA'
-        k_out = k if scheme == 'sdc' else 'NA'
-        q_out = qdelta_imp if scheme == 'sdc' else 'NA'
+        is_sdc = scheme.startswith('sdc')
+        M_out = M if is_sdc else 'NA'
+        k_out = k if is_sdc else 'NA'
+        q_out = qdelta_imp if is_sdc else 'NA'
+        quad_out = quad_type if is_sdc else 'NA'
         print(
             "RESULT,"
             f"scheme={scheme_name},"
@@ -359,6 +444,7 @@ def dry_baroclinic_channel(
             f"M={M_out},"
             f"k={k_out},"
             f"qdelta_imp={q_out},"
+            f"quad_type={quad_out},"
             f"rtol={rtol},"
             f"ksp_its={ksp_its},"
             f"snes_its={snes_its}"
@@ -378,9 +464,13 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         '--scheme',
-        help="Time integrator: 'sdc' (FWSW-SDC) or 'ark4' (IMEX ARK4).",
+        help=(
+            "Time integrator: 'sdc' (manual SDC via --M/--k/--quad_type), "
+            "'sdc33_gauss', 'sdc22_gauss', 'sdc22_radau', "
+            "'ark3', 'ark4', or 'ssp3'."
+        ),
         type=str,
-        choices=['sdc', 'ark4'],
+        choices=['sdc', 'sdc33_gauss', 'sdc22_gauss', 'sdc22_radau', 'ark3', 'ark4', 'ssp3'],
         default=dry_baroclinic_channel_defaults['scheme']
     )
     parser.add_argument(
@@ -443,6 +533,13 @@ if __name__ == "__main__":
         type=str,
         choices=['BE', 'LU'],
         default=dry_baroclinic_channel_defaults['qdelta_imp']
+    )
+    parser.add_argument(
+        '--quad_type',
+        help="Quadrature type for SDC (SDC only).",
+        type=str,
+        choices=['GAUSS', 'RADAU-RIGHT'],
+        default=dry_baroclinic_channel_defaults['quad_type']
     )
     args, unknown = parser.parse_known_args()
 
