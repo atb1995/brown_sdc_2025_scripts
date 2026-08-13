@@ -76,8 +76,7 @@ def moist_bryan_fritsch(
 
     # Domain
     M = 3
-    # my_ensemble = Ensemble(COMM_WORLD, COMM_WORLD.size//M)
-    #base_mesh = PeriodicIntervalMesh(ncolumns, domain_width, comm=my_ensemble.comm)
+
     base_mesh = PeriodicIntervalMesh(ncolumns, domain_width)
     mesh = ExtrudedMesh(
         base_mesh, layers=nlayers, layer_height=domain_height/nlayers

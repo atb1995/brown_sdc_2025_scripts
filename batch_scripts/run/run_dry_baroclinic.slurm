@@ -1,9 +1,9 @@
 #!/bin/bash
-#SBATCH --job-name=fwsw_fig4_baro
+#SBATCH --job-name=run_dry_baroclinic
 #SBATCH --nodes=6
 #SBATCH --ntasks-per-node=40
 #SBATCH --time=03:00:00
-#SBATCH --output=logs/fig4_dry_baroclinic_%j.log
+#SBATCH --output=logs/run_dry_baroclinic_%j.log
 #SBATCH --mem=220G
 #SBATCH --distribution=block:block
 #SBATCH --exclusive
@@ -68,9 +68,35 @@ M=3
 K=3
 QDELTA_IMP=LU
 
-cd /projects/u35z/brown_sdc_2025_scripts/test_cases
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${REPO_DIR:-}" ]; then
+  REPO_DIR="${REPO_DIR}"
+elif [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -d "${SLURM_SUBMIT_DIR}/../test_cases" ]; then
+  REPO_DIR="$(cd "${SLURM_SUBMIT_DIR}/.." && pwd)"
+else
+  REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+TEST_CASES_DIR="${REPO_DIR}/test_cases"
+if [ ! -d "${TEST_CASES_DIR}" ]; then
+  echo "ERROR: Could not resolve test_cases directory (REPO_DIR=${REPO_DIR})." >&2
+  exit 1
+fi
+DATA_ROOT="${FWSW_DATA_ROOT:-/projects/u35z/fwsw_paper_data}"
 
-RESULTS_CSV="results_dry_baroclinic.csv"
+if [[ "${SCHEME}" == sdc* ]]; then
+  FAMILY="sdc"
+else
+  FAMILY="imex"
+fi
+
+OUTPUT_DIR="${DATA_ROOT}/baroclinic_wave/${FAMILY}"
+mkdir -p "${OUTPUT_DIR}/logs"
+cd "${OUTPUT_DIR}"
+
+dt_tag="$(echo "${DT}" | sed 's/\./p/g')"
+DIRNAME="dry_baro_channel_paper_nx${NX}_ny${NY}_nl${NLAYERS}_dt${dt_tag}"
+
+RESULTS_CSV="baroclinic_wave_${FAMILY}_timing.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
   echo "scheme,dt_s,tmax_s,nx,ny,nlayers,elapsed_s,ncores_total,M,k,qdelta_imp,quad_type,rtol,ksp_its,snes_its" > "${RESULTS_CSV}"
 fi
@@ -96,7 +122,7 @@ fi
 # echo "Starting dry_baroclinic_channel scheme=${SCHEME} at $(date)"
 # echo ">>> nx=${NX} ny=${NY} nlayers=${NLAYERS} dt=${DT} tmax=${TMAX} dumpfreq=${DUMPFREQ}"
 
-srun python dry_baroclinic_channel.py \
+srun python "${TEST_CASES_DIR}/dry_baroclinic_channel.py" \
   --scheme   "${SCHEME}"   \
   --nx       "${NX}"       \
   --ny       "${NY}"       \

@@ -3,18 +3,21 @@
 # SCHEME presets:
 #   sdc33_gauss, sdc22_gauss, sdc22_radau, ark3, ark4, ssp3
 # All run settings (nx, ny, nlayers, dt, tmax, M, k, qdelta_imp, ...) live in
-# the "User configuration" block of fig4_dry_baroclinic.slurm.
+# the "User configuration" block of run/run_dry_baroclinic.slurm.
 #
 # Usage: ./submit_baro.sh [--dry-run] [scheme flags]
 #   Scheme flags:
 #     --sdc          (alias for --sdc33-gauss)
 #     --sdc33-gauss  --sdc22-gauss  --sdc22-radau
 #     --ark3         --ark4          --ssp3
+#   Family flags:
+#     --sdc-family   --imex-family
 #   No scheme flags → submit all presets.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SLURM="$SCRIPT_DIR/fig4_dry_baroclinic.slurm"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SLURM="$SCRIPT_DIR/run/run_dry_baroclinic.slurm"
 LOG_DIR="$SCRIPT_DIR/logs"
 
 DRY_RUN=false
@@ -27,6 +30,16 @@ RUN_SSP3=false
 for arg in "$@"; do
   case $arg in
     --dry-run) DRY_RUN=true ;;
+    --sdc-family)
+      RUN_SDC33_GAUSS=true
+      RUN_SDC22_GAUSS=true
+      RUN_SDC22_RADAU=true
+      ;;
+    --imex-family)
+      RUN_ARK3=true
+      RUN_ARK4=true
+      RUN_SSP3=true
+      ;;
     --sdc|--sdc33-gauss) RUN_SDC33_GAUSS=true ;;
     --sdc22-gauss)       RUN_SDC22_GAUSS=true ;;
     --sdc22-radau)       RUN_SDC22_RADAU=true ;;
@@ -60,10 +73,10 @@ echo "FWSW dry baroclinic — $(date)"
 for scheme in "${SCHEMES[@]}"; do
   job="fwsw_baro_${scheme}"
   if $DRY_RUN; then
-    echo "[DRY RUN] sbatch -J $job --export=ALL,SCHEME=${scheme} $SLURM"
+    echo "[DRY RUN] sbatch -J $job --export=ALL,REPO_DIR=${REPO_DIR},SCHEME=${scheme} $SLURM"
   else
     jid=$(sbatch -J "$job" \
-      --export=ALL,SCHEME="${scheme}" "$SLURM" | awk '{print $NF}')
+      --export=ALL,REPO_DIR="${REPO_DIR}",SCHEME="${scheme}" "$SLURM" | awk '{print $NF}')
     echo "  → ${scheme}  Job ID: $jid"
   fi
 done

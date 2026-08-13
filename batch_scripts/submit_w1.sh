@@ -5,7 +5,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SLURM="$SCRIPT_DIR/w1_conv.slurm"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SLURM="$SCRIPT_DIR/run/w1_conv.slurm"
 LOG_DIR="$SCRIPT_DIR/logs"
 
 DRY_RUN=false
@@ -32,10 +33,10 @@ for imp in "${IMPS[@]}"; do
             out="$LOG_DIR/${job}_%j.out"
             err="$LOG_DIR/${job}_%j.err"
             if $DRY_RUN; then
-                echo "[DRY RUN] sbatch -J $job --export=ALL,DT=${dt},S=${s},IMP=${imp} $SLURM"
+                echo "[DRY RUN] sbatch -J $job --export=ALL,REPO_DIR=${REPO_DIR},DT=${dt},S=${s},IMP=${imp} $SLURM"
             else
                 jid=$(sbatch -J "$job" -o "$out" -e "$err" \
-                             --export=ALL,DT="${dt}",S="${s}",IMP="${imp}" "$SLURM" | awk '{print $NF}')
+                             --export=ALL,REPO_DIR="${REPO_DIR}",DT="${dt}",S="${s}",IMP="${imp}" "$SLURM" | awk '{print $NF}')
                 echo "  → ${tag} dt=${dt} s=${s}  Job ID: $jid"
             fi
             n=$((n+1))

@@ -4,7 +4,9 @@
 # Usage: bash submit_sdc_gw_all.sh
 set -euo pipefail
 
-SLURM_SCRIPT="$(dirname "$0")/run_sdc_gw.slurm"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SLURM_SCRIPT="${SCRIPT_DIR}/run/run_sdc_gw.slurm"
 
 # (M, K, QUAD_TYPE, FINAL_UPDATE) settings
 SETTINGS=(
@@ -19,9 +21,9 @@ SETTINGS=(
 # SETTINGS=(
 #     "2 2 RADAU-RIGHT False"
 # )
-# SETTINGS=(
-#     "2 2 GAUSS True"
-# )
+SETTINGS=(
+    "3 3 GAUSS True"
+)
 # Quick single-setting run:
 # SETTINGS=("2 2 RADAU-RIGHT False")
 # MK_PAIRS=("3 1" "3 2" "3 3")
@@ -47,7 +49,7 @@ for setting in "${SETTINGS[@]}"; do
         for dt in "${DTS[@]}"; do
             job_id=$(sbatch \
                 --ntasks-per-node=48 \
-                --export=ALL,DT="${dt}",M="${M}",K="${K}",QDELTA_IMP="${qdelta_imp}",QUAD_TYPE="${QUAD_TYPE}",FINAL_UPDATE="${FINAL_UPDATE}" \
+                --export=ALL,REPO_DIR="${REPO_DIR}",DT="${dt}",M="${M}",K="${K}",QDELTA_IMP="${qdelta_imp}",QUAD_TYPE="${QUAD_TYPE}",FINAL_UPDATE="${FINAL_UPDATE}" \
                 "${SLURM_SCRIPT}" | awk '{print $NF}')
             echo "    Submitted dt=${dt}  →  job ${job_id}"
         done
