@@ -131,7 +131,7 @@ def moist_bryan_fritsch(
                  qdelta_exp, formulation="Z2N",
                  nonlinear_solver_parameters=solver_parameters,
                  linear_solver_parameters=linear_solver_parameters,
-                 final_update=False, initial_guess="copy")
+                 final_update=False, initial_guess="copy", sweep_tols=sweep_tols)
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods, physics_parametrisations=physics_schemes)
 

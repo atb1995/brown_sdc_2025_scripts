@@ -9,13 +9,13 @@
 
 mkdir -p logs
 
-# sbatch --job-name=fwsw_fig3_moist_bf_supg_on \
-#        --export=ALL,SCRIPT=moist_bf.py,ARGS="--supg" \
-#        run_moist_bf.sbatch
+sbatch --job-name=fwsw_fig3_moist_bf_supg_on \
+       --export=ALL,SCRIPT=moist_bf.py,ARGS="--supg" \
+       run_moist_bf.sbatch
 
-# sbatch --job-name=fwsw_fig3_moist_bf_supg_off \
-#        --export=ALL,SCRIPT=moist_bf.py,ARGS="--no-supg" \
-#        run_moist_bf.sbatch
+sbatch --job-name=fwsw_fig3_moist_bf_supg_off \
+       --export=ALL,SCRIPT=moist_bf.py,ARGS="--no-supg" \
+       run_moist_bf.sbatch
 
 sbatch --job-name=fwsw_fig3_moist_bf_minsr \
        --export=ALL,SCRIPT=moist_bf_parallel.py,ARGS="" \

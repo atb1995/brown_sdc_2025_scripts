@@ -58,7 +58,7 @@ mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR}/results/${dirname}"*
 
-RESULTS_CSV="results_time_vs_error_sdc_paper_final_${NCOLUMNS}x${NLAYERS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}.csv"
+RESULTS_CSV="results_time_vs_error_sdc_paper_final2_${NCOLUMNS}x${NLAYERS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
     echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s,ncores_total,ncores_spatial,ncores_temporal,M,k,ksp_its" > "${RESULTS_CSV}"
 fi

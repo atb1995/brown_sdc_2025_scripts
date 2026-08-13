@@ -5,7 +5,7 @@ set -euo pipefail
 
 SLURM_SCRIPT="$(dirname "$0")/run_imex_gw.slurm"
 SCHEMES=(imex_ark3 imex_ark4 imex_ark5 imex_ssp3)
-SCHEMES=(imex_ssp3 imex_ark3 imex_ark4 imex_ark5)
+SCHEMES=(imex_ssp3 imex_ark3 imex_ark4)
 #SCHEMES=(imex_ssp3)
 DTS=(10 5 2.5 1.25 0.625)
 
