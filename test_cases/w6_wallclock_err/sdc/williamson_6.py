@@ -22,58 +22,14 @@ from gusto import (
 
 )
 import time
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from solver_settings import get_solver_settings, build_sdc_sweep_tols, get_linear_solver_settings
+
 from gusto.solvers.solver_presets import hybridised_solver_parameters
 from qmat import genQDeltaCoeffs
 from mpi4py import MPI
-
-def build_sweep_tolerances(
-    K,
-    final_atol=1e-3,
-    initial_factor=100,   # how much looser the first sweep is
-    rtol_scale=10.0,      # how much looser rtol is than atol
-    ksp_scale=1.0         # match KSP to SNES by default
-):
-    """
-    Build sweep-dependent tolerances for SDC.
-
-    Parameters:
-        K              : number of sweeps
-        final_atol     : target accuracy (final sweep)
-        initial_factor : how loose the first sweep is (multiplier of final_atol)
-        rtol_scale     : rtol ≈ atol * rtol_scale
-        ksp_scale      : ksp tolerances relative to snes
-
-    Returns:
-        List[dict] of length K
-    """
-
-    tolerances = []
-
-    if K == 1:
-        # degenerate case
-        return [{
-            "snes_atol": final_atol,
-            "snes_rtol": final_atol * rtol_scale,
-            "ksp_atol": final_atol * ksp_scale,
-            "ksp_rtol": final_atol * ksp_scale,
-        }]
-
-    # geometric progression factor
-    ratio = (1 / initial_factor) ** (1 / (K - 1))
-
-    for k in range(K):
-        # progressively tightening atol
-        atol = final_atol * (initial_factor * (ratio ** k))
-
-        tolerances.append({
-            "snes_atol": atol,
-            "snes_rtol": atol * rtol_scale,
-            "ksp_atol": atol * ksp_scale,
-            "ksp_rtol": atol * ksp_scale,
-        })
-
-    return tolerances
-
 
 def str2bool(value):
     """
@@ -171,160 +127,23 @@ def williamson_6(
     ]
     eqns.label_terms(lambda t:  not any(t.has_label(time_derivative, transport)), implicit)
     eqns.label_terms(lambda t:  t.has_label(transport), explicit)
-    linear_solver_parameters = {'snes_type': 'ksponly',
-                            'ksp_rtol': 1e-5,
-                            'ksp_rtol': 1e-7,
-                            'ksp_type': 'cg',
-                            'pc_type': 'bjacobi',
-                            'sub_pc_type': 'ilu'}
-    # Time stepper
-    # Removed duplicate/overwritten nonlinear_solver_parameters assignment
-    nonlinear_solver_parameters=  {
-            "snes_converged_reason": None,
-            'snes_type': 'newtontr',
-            'ksp_type': 'preonly',
-            'mat_type': 'aij',
-            'pc_type': 'python',
-            "snes_atol": 1e-5,
-            "snes_rtol": 1e-5,
-            "snes_monitor": None,
-            'pc_python_type': 'firedrake.HybridizationPC',  # Uses Firedrake's
-            'hybridization': {                              # hybridization PC
-                'ksp_type': 'gmres',
-                "ksp_converged_reason": None,
-                "ksp_monitor_true_residual": None,
-                'pc_type': 'gamg',  # AMG for trace system
-                'ksp_rtol': 1e-8,
-                'mg_levels': {
-                    'ksp_type': 'chebyshev',
-                    'ksp_max_it': 2,
-                    'pc_type': 'bjacobi',
-                    'sub_pc_type': 'ilu'
-                }
-            }
-        }
-    settings = {
-            'snes_type': 'newtonls',
-            'snes_max_it': 50,
-            'snes_atol': 1e-4,
-            'snes_rtol': 1e-4,
-            
-            'snes_monitor': None,
-            'snes_converged_reason': None,
-            'ksp_type': 'preonly',
-            'mat_type': 'aij',
-            'pc_type': 'python',
-            'pc_python_type': 'firedrake.HybridizationPC',  # Uses Firedrake's
-                'hybridization': {                              # hybridization PC
-                    'ksp_type': 'gmres',
-                    'ksp_max_it': 200,
-                    'ksp_converged_reason': None,
-                    'pc_type': 'gamg',  # AMG for trace system
-                    'ksp_rtol': 1e-8,
-                    'mg_levels': {
-                        'ksp_type': 'chebyshev',
-                        'ksp_max_it': 2,
-                        'pc_type': 'bjacobi',
-                        'sub_pc_type': 'ilu'
-                    }
-                }
-        }
-    settings = {
-        'snes_type': 'newtonls',
-        'snes_max_it': 50,
-        'snes_atol': 1e-4,
-        'snes_rtol': 1e-4,
-        
-        'snes_monitor': None,
-        'snes_converged_reason': None,
-        "mat_type": "aij",
-        "ksp_type": "gmres",
-        "ksp_converged_reason": None,
-        "ksp_atol": 1e-5,
-        "ksp_rtol": 1e-5,
-        "ksp_max_it": 400,
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-        "assembled_pc_star_sub_sub_pc_type": "lu",
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-        "assembled_pc_star_sub_sub_pc_factor_mat_ordering_type": "rcm",
-        "assembled_pc_star_sub_sub_pc_factor_reuse_ordering": None,
-        "assembled_pc_star_sub_sub_pc_factor_reuse_fill": None,
-        "assembled_pc_star_sub_sub_pc_factor_fill": 1.2
-    }
-    settings = {
-        "snes_type": "newtonls",
-        "mat_type": "aij",
-        "snes_atol": 1e-7,
-        "snes_rtol": 1e-6,
-        "ksp_atol": 1e-7,
-        "ksp_rtol": 1e-6,
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-
-        "assembled_pc_star_sub_sub_pc_type": "lu",
-    }
-    settings = {
-        "snes_type": "newtonls",
-        "td_lag_rebuild": 5,
-        "mat_type": "aij",
-        "snes_atol": 1e-7,
-        "snes_rtol": 1e-6,
-        "ksp_atol": 1e-7,
-        "ksp_rtol": 1e-6,
-        "ksp_type": "gmres",
-        "ksp_norm_type": "unpreconditioned",
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "ksp_type": "gmres",
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-
-        "assembled_pc_type": "python",
-        "assembled_pc_python_type": "firedrake.ASMStarPC",
-        "assembled_pc_star_construct_dim": 0,
-
-        "assembled_pc_star_sub_sub_pc_type": "lu",
-    }
-    tols = build_sweep_tolerances(
-        K=k,
-        final_atol=1e-6,          # matches ARK4's effective absolute convergence
-        initial_factor=10**(k-2), # one decade per sweep
-        rtol_scale=1.0,          # rtol = 1e-3, won't trigger before atol
-        ksp_scale=1.0
-    )
-    #scheme = IMEX_Euler3(domain, subcycling_options=subcycling_opts)
-    base_scheme = IMEX_Euler(domain, nonlinear_solver_parameters=settings, linear_solver_parameters=linear_solver_parameters)
+    solver_parameters = get_solver_settings(construct_dim=0)
+    linear_solver_parameters = get_linear_solver_settings()
+    if k ==2:
+        sweep_tols = build_sdc_sweep_tols(k, sweep_tol_tail=[1e-5, 1e-6])
+    elif k == 3:
+        sweep_tols = build_sdc_sweep_tols(k, sweep_tol_tail=[1e-5, 5e-5, 1e-6])
+    else:
+        sweep_tols = build_sdc_sweep_tols(k)
+    base_scheme = IMEX_Euler(domain, nonlinear_solver_parameters=solver_parameters, linear_solver_parameters=linear_solver_parameters)
     node_type = "LEGENDRE"
     qdelta_exp = "FE"
 
-    # scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-    #                     qdelta_exp,final_update=False,
-    #                     nonlinear_solver_parameters=settings,
-    #                     linear_solver_parameters=linear_solver_parameters, initial_guess="copy")
-    scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp,final_update=final_update, formulation="Z2N",
-                        nonlinear_solver_parameters=settings,
-                        linear_solver_parameters=linear_solver_parameters, initial_guess="copy", sweep_tols=tols)
+    scheme = SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
+                 qdelta_exp, final_update=final_update, formulation="Z2N",
+                 nonlinear_solver_parameters=solver_parameters,
+                 linear_solver_parameters=linear_solver_parameters,
+                 initial_guess="copy", sweep_tols=sweep_tols)
     stepper = Timestepper(eqns, scheme, io, transport_methods )
     # ------------------------------------------------------------------------ #
     # Initial conditions
@@ -376,6 +195,7 @@ def williamson_6(
     stepper.run(t=0, tmax=tmax)
     end_time = MPI.Wtime()
     ksp_its = stepper.scheme.total_ksp_its
+    snes_its = stepper.scheme.total_snes_its
 
     if COMM_WORLD.rank == 0:
         ncores_total = COMM_WORLD.size
@@ -394,7 +214,8 @@ def williamson_6(
             f"k={k},"
             f"qdelta_imp={qdelta_imp},"
             f"quad_type={quad_type},"
-            f"ksp_its={ksp_its}"
+            f"ksp_its={ksp_its},"
+            f"snes_its={snes_its}"
         )
 
 

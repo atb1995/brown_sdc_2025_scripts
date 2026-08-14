@@ -7,6 +7,11 @@ MWR.
 Potential temperature is transported using SUPG, and the degree 1 elements are
 used.
 """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from solver_settings import get_solver_settings, build_sdc_sweep_tols, get_linear_solver_settings
+
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
 
 from petsc4py import PETSc
@@ -111,39 +116,8 @@ def skamarock_klemp_nonhydrostatic(
     transport_methods = [DGUpwind(eqns, "u"),
                         SplitDGUpwind(eqns, "rho"),
                         SplitDGUpwind(eqns, "theta", ibp=SUPGOptions.ibp)]
-    nl_solver_parameters = {
-    "snes_converged_reason": None,
-    "snes_lag_preconditioner_persists":None,
-    "snes_lag_preconditioner":-2,
-    "snes_lag_jacobian": -2,
-    "snes_lag_jacobian_persists": None,
-    'ksp_ew': None,
-    'ksp_ew_version': 1,
-    "ksp_ew_threshold": 1e-2,
-    "ksp_ew_rtol0": 1e-3,
-    "mat_type": "matfree",
-    "ksp_type": "gmres",
-    "ksp_converged_reason": None,
-    "ksp_atol": 1e-4,
-    "ksp_rtol": 1e-4,
-    "snes_atol": 1e-4,
-    "snes_rtol": 1e-4,
-    "ksp_max_it": 400,
-    "pc_type": "python",
-    "pc_python_type": "firedrake.AssembledPC","assembled": {
-        "pc_type": "python",
-        "pc_python_type": "firedrake.ASMStarPC",
-        "pc_star": {
-            "construct_dim": 0,
-            "sub_sub": {
-                "pc_type": "lu",
-                "pc_factor_mat_ordering_type": "rcm",
-                "pc_factor_reuse_ordering": None,
-                "pc_factor_reuse_fill": None,
-                "pc_factor_fill": 1.2
-            }
-        },
-    },}
+    nl_solver_parameters = get_solver_settings(construct_dim=0)
+    linear_solver_parameters = get_linear_solver_settings()
     eqns.label_terms(lambda t: not any(t.has_label(time_derivative, transport)), implicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(horizontal_transport), explicit)
     eqns.label_terms(lambda t: t.has_label(transport) and t.has_label(vertical_transport), implicit)
@@ -152,11 +126,16 @@ def skamarock_klemp_nonhydrostatic(
     node_type = "LEGENDRE"
     qdelta_exp = "FE"
     quad_type = "GAUSS"
-    M = 2
+    M = 3
     k = 3
     qdelta_imp = "LU"
-    scheme =SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-                        qdelta_exp,formulation="Z2N", nonlinear_solver_parameters=nl_solver_parameters,final_update=True, initial_guess="copy")
+    sweep_tols = build_sdc_sweep_tols(k)
+    scheme = SDC(base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
+                 qdelta_exp, formulation="Z2N",
+                 nonlinear_solver_parameters=nl_solver_parameters,
+                 linear_solver_parameters=linear_solver_parameters,
+                 final_update=True, initial_guess="copy",
+                 sweep_tols=sweep_tols)
     # Time stepper
     stepper = Timestepper(eqns, scheme, io, transport_methods)
 
