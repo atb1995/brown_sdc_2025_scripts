@@ -7,6 +7,7 @@
 #
 # Usage examples:
 #   ./submit_runs.sh --all
+#   ./submit_runs.sh --all --no-reference
 #   ./submit_runs.sh --case w1
 #   ./submit_runs.sh --case gw_convergence --family sdc
 #   ./submit_runs.sh --case baroclinic_wave --family imex
@@ -21,11 +22,13 @@ submit_runs.sh options:
   --all
   --case <w1|gravity_wave|gw_convergence|w6_convergence|moist_bubble|baroclinic_wave>
   --family <imex|sdc|rk>
+  --no-reference
   --dry-run
 
 Notes:
   - --family is valid with gw_convergence, w6_convergence, and baroclinic_wave.
   - For baroclinic_wave: sdc -> all SDC presets, imex -> ark3/ark4/ssp3.
+  - --no-reference skips reference runs: w1_true, gravity_wave reference, and rk families in gw/w6 convergence.
 EOF
 }
 
@@ -38,12 +41,20 @@ run_cmd() {
 }
 
 submit_case_w1() {
-  run_cmd "${SCRIPT_DIR}/submit_w1_true.sh"
+  if $INCLUDE_REFERENCE; then
+    run_cmd "${SCRIPT_DIR}/submit_w1_true.sh"
+  else
+    echo "Skipping w1 reference run (--no-reference)."
+  fi
   run_cmd "${SCRIPT_DIR}/submit_w1.sh"
 }
 
 submit_case_gravity_wave() {
-  run_cmd "${SCRIPT_DIR}/submit_gravity_wave_ref.sh"
+  if $INCLUDE_REFERENCE; then
+    run_cmd "${SCRIPT_DIR}/submit_gravity_wave_ref.sh"
+  else
+    echo "Skipping gravity_wave reference run (--no-reference)."
+  fi
 }
 
 submit_case_moist_bubble() {
@@ -56,7 +67,11 @@ submit_case_gw_convergence() {
     all)
       run_cmd "${SCRIPT_DIR}/submit_imex_gw_all.sh"
       run_cmd "${SCRIPT_DIR}/submit_sdc_gw_all.sh"
-      run_cmd "${SCRIPT_DIR}/submit_rk_gw.sh"
+      if $INCLUDE_REFERENCE; then
+        run_cmd "${SCRIPT_DIR}/submit_rk_gw.sh"
+      else
+        echo "Skipping gw_convergence rk reference run (--no-reference)."
+      fi
       ;;
     imex)
       run_cmd "${SCRIPT_DIR}/submit_imex_gw_all.sh"
@@ -65,7 +80,11 @@ submit_case_gw_convergence() {
       run_cmd "${SCRIPT_DIR}/submit_sdc_gw_all.sh"
       ;;
     rk)
-      run_cmd "${SCRIPT_DIR}/submit_rk_gw.sh"
+      if $INCLUDE_REFERENCE; then
+        run_cmd "${SCRIPT_DIR}/submit_rk_gw.sh"
+      else
+        echo "Skipping gw_convergence rk reference run (--no-reference)."
+      fi
       ;;
     *)
       echo "ERROR: Unsupported family '$family' for gw_convergence." >&2
@@ -80,7 +99,11 @@ submit_case_w6_convergence() {
     all)
       run_cmd "${SCRIPT_DIR}/submit_imex_w6_all.sh"
       run_cmd "${SCRIPT_DIR}/submit_sdc_w6_all.sh"
-      run_cmd "${SCRIPT_DIR}/submit_rk_w6.sh"
+      if $INCLUDE_REFERENCE; then
+        run_cmd "${SCRIPT_DIR}/submit_rk_w6.sh"
+      else
+        echo "Skipping w6_convergence rk reference run (--no-reference)."
+      fi
       ;;
     imex)
       run_cmd "${SCRIPT_DIR}/submit_imex_w6_all.sh"
@@ -89,7 +112,11 @@ submit_case_w6_convergence() {
       run_cmd "${SCRIPT_DIR}/submit_sdc_w6_all.sh"
       ;;
     rk)
-      run_cmd "${SCRIPT_DIR}/submit_rk_w6.sh"
+      if $INCLUDE_REFERENCE; then
+        run_cmd "${SCRIPT_DIR}/submit_rk_w6.sh"
+      else
+        echo "Skipping w6_convergence rk reference run (--no-reference)."
+      fi
       ;;
     *)
       echo "ERROR: Unsupported family '$family' for w6_convergence." >&2
@@ -119,6 +146,7 @@ submit_case_baroclinic_wave() {
 
 ALL=false
 DRY_RUN=false
+INCLUDE_REFERENCE=true
 CASE=""
 FAMILY="all"
 
@@ -130,6 +158,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run)
       DRY_RUN=true
+      shift
+      ;;
+    --no-reference)
+      INCLUDE_REFERENCE=false
       shift
       ;;
     --case)

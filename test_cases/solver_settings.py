@@ -43,7 +43,6 @@ def get_solver_settings(construct_dim=0, base_rtol=_BASE_RTOL, negligible_atol=_
     """
     return {
         "snes_type": "newtonls",
-        "snes_linesearch_type": "basic",
         "snes_converged_reason": None,
         "snes_monitor": None,
         "snes_atol": negligible_atol,

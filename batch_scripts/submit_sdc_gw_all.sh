@@ -21,9 +21,9 @@ SETTINGS=(
 # SETTINGS=(
 #     "2 2 RADAU-RIGHT False"
 # )
-SETTINGS=(
-    "3 3 GAUSS True"
-)
+# SETTINGS=(
+#     "3 3 GAUSS True"
+# )
 # Quick single-setting run:
 # SETTINGS=("2 2 RADAU-RIGHT False")
 # MK_PAIRS=("3 1" "3 2" "3 3")

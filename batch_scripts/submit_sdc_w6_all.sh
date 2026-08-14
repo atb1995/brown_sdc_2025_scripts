@@ -14,9 +14,9 @@ SETTINGS=(
 "2 2 GAUSS True"
 "3 3 GAUSS True"
 )
-SETTINGS=(
-"3 3 GAUSS True"
-)
+# SETTINGS=(
+# "3 3 GAUSS True"
+# )
 # SETTINGS=(
 # "2 2 GAUSS True"
 # )

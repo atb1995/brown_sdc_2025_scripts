@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=run_moist_bf
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=5
-#SBATCH --time=04:00:00
+#SBATCH --ntasks-per-node=10
+#SBATCH --time=08:00:00
 #SBATCH --output=logs/run_moist_bf_%j.out
 #SBATCH --error=logs/run_moist_bf_%j.err
 #SBATCH --mem=220G
@@ -28,7 +28,6 @@ export LD_LIBRARY_PATH=$PETSC_DIR/$PETSC_ARCH/lib:$LIBSUPERMESH_DIR/lib:$LD_LIBR
 export OMP_NUM_THREADS=1
 
 source $GUSTO_ENV/bin/activate
-
 # -----------------------------------------
 # Paths and run mode
 # -----------------------------------------
@@ -55,28 +54,28 @@ cd "${OUTPUT_DIR}"
 case "${RUN_MODE}" in
 	all)
 		echo "Starting moist_bf (SUPG on) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf.py" --supg
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf.py" --supg
 		echo "Finished moist_bf (SUPG on) at $(date)"
 
 		echo "Starting moist_bf (SUPG off) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf.py" --no-supg
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf.py" --no-supg
 		echo "Finished moist_bf (SUPG off) at $(date)"
 
 		echo "Starting moist_bf_parallel (MIN-SR variants) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf_parallel.py"
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf_parallel.py"
 		echo "Finished moist_bf_parallel at $(date)"
 		;;
 	supg_on)
 		echo "Starting moist_bf (SUPG on) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf.py" --supg
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf.py" --supg
 		;;
 	supg_off)
 		echo "Starting moist_bf (SUPG off) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf.py" --no-supg
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf.py" --no-supg
 		;;
 	minsr)
 		echo "Starting moist_bf_parallel (MIN-SR variants) at $(date)"
-		srun --ntasks=5 python "${TEST_CASES_DIR}/moist_bf_parallel.py"
+		srun --ntasks=10 python "${TEST_CASES_DIR}/moist_bf_parallel.py"
 		;;
 	*)
 		echo "ERROR: RUN_MODE must be one of all|supg_on|supg_off|minsr (got '${RUN_MODE}')." >&2

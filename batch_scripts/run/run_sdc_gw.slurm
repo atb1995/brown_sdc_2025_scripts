@@ -107,7 +107,8 @@ srun --ntasks="${CORES}" \
 # Extract timing result and append to CSV
 # -----------------------------------------
 if grep -q "^RESULT," "${OUTLOG}"; then
-    grep -v "dt_s=${dt}," "${RESULTS_CSV}" > "${RESULTS_CSV}.tmp" && mv "${RESULTS_CSV}.tmp" "${RESULTS_CSV}"
+    dt_csv=$(printf "%.6f" "${dt}")
+    grep -v "dt_s=${dt_csv}," "${RESULTS_CSV}" > "${RESULTS_CSV}.tmp" && mv "${RESULTS_CSV}.tmp" "${RESULTS_CSV}"
     grep "^RESULT," "${OUTLOG}" | sed 's/^RESULT,//' >> "${RESULTS_CSV}"
 else
     echo "WARNING: no RESULT line found in ${OUTLOG}" >&2
