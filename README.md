@@ -1,15 +1,22 @@
-# central_solver_clean
+# brown_sdc_2025_scripts
 
-Batch and test-case scripts for fast-wave slow-wave time-integration experiments.
+Repository for scripts to run the test casese and plot the results for Brown 2025 paper: Fast-wave slow-wave spectral deferred correction methods applied to atmospheric problems.
 
 ## Requirements
 
 1. A Firedrake/Gusto environment is available and activated in Slurm jobs.
 2. `sbatch` is available on the target cluster.
 
-## Unified Output Root
+The test case scripts in this repository use the `Gusto` model, which can be accessed here: [https://github.com/firedrakeproject/gusto]. The results have been run on branch https://github.com/firedrakeproject/gusto/tree/serial_sdc, commit hash 1773d08b1da61175191887c6dd2b4877dc9ed394.
 
-All batch scripts now write run products under one configurable data root:
+The plotting scripts in this repository use the `tomplot` plotting
+library, which can be accessed here: [https://github.com/tommbendall/tomplot]. Plotting scripts are avaliable in https://github.com/atb1995/brown_2025_plotting_scripts, and plot from the data structure outputted using this directory.
+
+## Results gathering
+
+Simply run  ./submit_runs.sh --all in the batch script directory to simulate all results. 
+
+All batch scripts output in one configurable data root:
 
 - Default: `/projects/u35z/fwsw_paper_data`
 - Override: set `FWSW_DATA_ROOT` before submission
@@ -45,16 +52,11 @@ fwsw_paper_data/
     sdc/
     imex/
 ```
+Each run directory contains field/checkpoint outputs; timing CSVs and logs are stored alongside in each case-family directory.
 
-Notes:
+## Other submit options
 
-1. Baroclinic SDC presets (`sdc33_gauss`, `sdc22_gauss`, `sdc22_radau`) are grouped in `baroclinic_wave/sdc`.
-2. Baroclinic IMEX schemes (`ark3`, `ark4`, `ssp3`) are grouped in `baroclinic_wave/imex`.
-3. Each run directory contains field/checkpoint outputs; timing CSVs and logs are stored alongside in each case-family directory.
-
-## Submit Structure
-
-Use one orchestrator script for all workflows:
+It is possible to submit single case jobs, and specific scheme families (sdc or imex):
 
 ```bash
 cd batch_scripts
@@ -82,17 +84,6 @@ Supported families:
 
 Family behavior:
 
-1. `gw_convergence` and `w6_convergence` support `imex`, `sdc`, and `rk`.
+1. `gw_convergence` and `w6_convergence` support `imex`, `sdc`, and `rk` (reference solution).
 2. `baroclinic_wave` supports `imex` and `sdc`.
 3. `w1`, `gravity_wave`, and `moist_bubble` ignore `--family`.
-
-## Compatibility Wrappers
-
-Existing submit wrappers remain available:
-
-- `submit_w1.sh`, `submit_w1_true.sh`
-- `submit_gravity_wave_ref.sh`
-- `submit_imex_gw_all.sh`, `submit_sdc_gw_all.sh`, `submit_rk_gw.sh`
-- `submit_imex_w6_all.sh`, `submit_sdc_w6_all.sh`, `submit_rk_w6.sh`
-- `submit_moist_bf.sh`
-- `submit_baro.sh`
