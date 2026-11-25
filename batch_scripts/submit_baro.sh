@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# submit_baro.sh — Dry baroclinic channel, one job per scheme → Isambard 3
+# submit_baro.sh — Dry baroclinic channel, one job per scheme/timestep → Isambard 3
 # SCHEME presets:
 #   sdc33_gauss, sdc22_gauss, sdc22_radau, ark3, ark4, ssp3
-# All run settings (nx, ny, nlayers, dt, tmax, M, k, qdelta_imp, ...) live in
+# Timesteps and wallclock limits are below. Other settings (nx, ny, nlayers,
+# tmax, M, k, qdelta_imp, ...) live in
 # the "User configuration" block of fig4_dry_baroclinic.slurm.
 #
 # Usage: ./submit_baro.sh [--dry-run] [scheme flags]
@@ -16,7 +17,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SLURM="$SCRIPT_DIR/fig4_dry_baroclinic.slurm"
 LOG_DIR="$SCRIPT_DIR/logs"
+TIMESTEPS=(1800 900 450)
+WALLCLOCK_LIMITS=(03:00:00 08:00:00 16:00:00)
 
+# TIMESTEPS=(900)
+# WALLCLOCK_LIMITS=(08:00:00)
+
+# TIMESTEPS=(450)
+# WALLCLOCK_LIMITS=(16:00:00)
+# TIMESTEPS=(1800)
+# WALLCLOCK_LIMITS=(03:00:00)
+#TIMESTEPS=(900)
+# WALLCLOCK_LIMITS=(03:00:00)
 DRY_RUN=false
 RUN_SDC33_GAUSS=false
 RUN_SDC22_GAUSS=false
@@ -57,14 +69,24 @@ $RUN_ARK4 && SCHEMES+=(ark4)
 $RUN_SSP3 && SCHEMES+=(ssp3)
 
 echo "FWSW dry baroclinic — $(date)"
+submitted=0
 for scheme in "${SCHEMES[@]}"; do
-  job="fwsw_baro_${scheme}"
-  if $DRY_RUN; then
-    echo "[DRY RUN] sbatch -J $job --export=ALL,SCHEME=${scheme} $SLURM"
-  else
-    jid=$(sbatch -J "$job" \
-      --export=ALL,SCHEME="${scheme}" "$SLURM" | awk '{print $NF}')
-    echo "  → ${scheme}  Job ID: $jid"
-  fi
+  for i in "${!TIMESTEPS[@]}"; do
+    dt="${TIMESTEPS[$i]}"
+    wallclock="${WALLCLOCK_LIMITS[$i]}"
+    job="fwsw_baro_${scheme}_dt${dt}"
+    if $DRY_RUN; then
+      echo "[DRY RUN] sbatch --chdir=$SCRIPT_DIR -J $job --time=$wallclock --export=ALL,SCHEME=${scheme},DT=${dt},WALLCLOCK_LIMIT=${wallclock},BARO_SCRIPT_DIR=${SCRIPT_DIR} $SLURM"
+    else
+      jid=$(sbatch --parsable --chdir="$SCRIPT_DIR" -J "$job" --time="$wallclock" \
+        --export=ALL,SCHEME="${scheme}",DT="${dt}",WALLCLOCK_LIMIT="${wallclock}",BARO_SCRIPT_DIR="${SCRIPT_DIR}" "$SLURM")
+      echo "  → ${scheme} dt=${dt}s wallclock=${wallclock}  Job ID: $jid"
+    fi
+    submitted=$((submitted + 1))
+  done
 done
-echo "Submitted ${#SCHEMES[@]} job(s). squeue -u \$USER"
+if $DRY_RUN; then
+  echo "Dry run: ${submitted} job(s). No jobs submitted."
+else
+  echo "Submitted ${submitted} job(s). squeue -u \$USER"
+fi
