@@ -144,7 +144,7 @@ def dry_baroclinic_channel(
     # Check number of optimal cores
     print("Opt Cores:", eqns.X.function_space().dim()/50000.)
 
-    # FWSW splitting
+    # FWSW splitting (identical for both schemes)
     eqns = split_continuity_form(eqns)
     eqns = split_hv_advective_form(eqns, "rho")
     eqns = split_hv_advective_form(eqns, "theta")
@@ -156,13 +156,20 @@ def dry_baroclinic_channel(
 
     opts = SUPGOptions(suboptions={"theta": [transport]})
 
+    # I/O  - scheme-specific directory so the two runs don't collide
     dirname = f"{dirname}_{scheme}"
+    dumpfreq = 999
+    dump_nc = False
+    dump_vtus = False
+    dumplist = []
+
+    diagnostic_fields = []
     output = OutputParameters(
-        dirname=dirname, dumpfreq=dumpfreq, dump_nc=True, dump_vtus=False
+        dirname=dirname, dumpfreq=dumpfreq, dump_nc=dump_nc, dump_vtus=dump_vtus
     )
     diagnostic_fields = [Perturbation('theta'), Temperature(eqns), Pressure(eqns),
                          XComponent('u'), YComponent('u'), ZComponent('u')]
-    io = IO(domain, output, diagnostic_fields=diagnostic_fields)
+    io = IO(domain, output, diagnostic_fields=dumplist)
 
     transport_methods = [DGUpwind(eqns, "u"),
                          SplitDGUpwind(eqns, "rho"),
@@ -185,14 +192,17 @@ def dry_baroclinic_channel(
             M = 3
             k = 3
             quad_type = 'GAUSS'
+            final_update = True
         elif scheme == 'sdc22_gauss':
             M = 2
             k = 2
             quad_type = 'GAUSS'
+            final_update = True
         elif scheme == 'sdc22_radau':
             M = 2
             k = 2
             quad_type = 'RADAU-RIGHT'
+            final_update = False
 
         node_type = "LEGENDRE"
         qdelta_exp = "FE"
@@ -202,15 +212,16 @@ def dry_baroclinic_channel(
             linear_solver_parameters=linear_solver_parameters
         )
         sweep_tols = build_sdc_sweep_tols(
-            k
+            k,
+            final_ksp_rtol=False
         )
         if COMM_WORLD.rank == 0:
             logger.info(
                 f"SDC: sweep_tols = {sweep_tols}"
             )
         time_scheme = SDC(
-            base_scheme, domain, M, k, quad_type, node_type, qdelta_imp,
-            qdelta_exp, formulation="Z2N", final_update=True,
+            base_scheme, domain, M, k, quad_type, node_type, qdelta_imp, qdelta_exp,
+            formulation="Z2N", final_update=final_update,
             nonlinear_solver_parameters=solver_parameters,
             linear_solver_parameters=linear_solver_parameters,
             initial_guess="copy", sweep_tols=sweep_tols
@@ -379,13 +390,14 @@ def dry_baroclinic_channel(
     # ------------------------------------------------------------------------ #
     # Run
     # ------------------------------------------------------------------------ #
-    COMM_WORLD.Barrier()
     start_time = MPI.Wtime()
     stepper.run(t=0, tmax=tmax)
-    COMM_WORLD.Barrier()
     end_time = MPI.Wtime()
 
-    elapsed_s = end_time - start_time
+    first_step_time = stepper.first_step_time
+    wall_time = end_time - start_time
+    first_step_wall_time = first_step_time - start_time
+    from_first_step_wall_time = wall_time - first_step_wall_time
     ksp_its = stepper.scheme.total_ksp_its
     snes_its = stepper.scheme.total_snes_its
 
@@ -404,7 +416,7 @@ def dry_baroclinic_channel(
             f"nx={nx},"
             f"ny={ny},"
             f"nlayers={nlayers},"
-            f"elapsed_s={elapsed_s:.6f},"
+            f"elapsed_s={from_first_step_wall_time:.6f},"
             f"ncores_total={ncores_total},"
             f"M={M_out},"
             f"k={k_out},"

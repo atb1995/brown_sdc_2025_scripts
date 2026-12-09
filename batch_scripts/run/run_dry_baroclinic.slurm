@@ -8,6 +8,9 @@
 #SBATCH --distribution=block:block
 #SBATCH --exclusive
 set -euo pipefail
+# SLURM executes a spool copy, so retain the original script directory.
+SCRIPT_DIR="${BARO_SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+TEST_CASE_DIR="$(cd "$SCRIPT_DIR/../test_cases" && pwd)"
 
 # -----------------------------------------
 # Modules & environment
@@ -18,12 +21,12 @@ module load cray-python
 module swap cray-mpich/9.1.0 cray-mpich/8.1.30
 export GUSTO_ENV=~/gusto_apr26/venv-gusto
 export GUSTO_DIR=~/gusto_apr26/gusto
-export PETSC_DIR=~/gusto_apr26/petsc
+export PETSC_DIR=/lfs1i3/home/u35z/alexbrown.u35z/gusto_apr26/petsc
 export PETSC_ARCH=arch-firedrake-default
 export LIBSUPERMESH_DIR=$GUSTO_ENV/lib/python3.11/site-packages/libsupermesh
 export HDF5_MPI=ON
-export HDF5_DIR=~/gusto_apr26/petsc/arch-firedrake-default
-export NETCDF4_DIR=~/gusto_apr26/petsc/arch-firedrake-default
+export HDF5_DIR="$PETSC_DIR/$PETSC_ARCH"
+export NETCDF4_DIR="$PETSC_DIR/$PETSC_ARCH"
 export XDG_CACHE_HOME=/tmp/cache-${SLURM_JOB_ID}
 export PYOP2_CACHE_DIR="/tmp/pyop2-cache-${SLURM_JOB_ID}"
 export FIREDRAKE_TSFC_KERNEL_CACHE_DIR="/tmp/tsfc-cache-${SLURM_JOB_ID}"
@@ -39,6 +42,14 @@ if [ -z "${SCHEME:-}" ]; then
   echo "ERROR: SCHEME not set. Use submit_baro.sh to submit this script." >&2
   exit 1
 fi
+case "${DT:-}" in
+  1800|900|450) ;;
+  *)
+    echo "ERROR: DT must be 1800, 900, or 450. Use submit_baro.sh." >&2
+    exit 1
+    ;;
+esac
+WALLCLOCK_LIMIT="${WALLCLOCK_LIMIT:-03:00:00}"
 
 case "${SCHEME}" in
   sdc|sdc33_gauss|sdc22_gauss|sdc22_radau|ark3|ark4|ssp3) ;;
@@ -55,53 +66,18 @@ esac
 NX=200
 NY=30
 NLAYERS=30
-DT=1800
-
-NX=200
-NY=30
-NLAYERS=30
-DT=1800
 TMAX=1036800
-DUMPFREQ=48
-DIRNAME="dry_baro_channel_paper"
+DUMPFREQ=$((TMAX / DT))  # Field dumps at the end only (plus the initial state).
+DIRNAME="dry_baro_channel_paper_dt${DT}_${SLURM_JOB_ID}"
 M=3
 K=3
 QDELTA_IMP=LU
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -n "${REPO_DIR:-}" ]; then
-  REPO_DIR="${REPO_DIR}"
-elif [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -d "${SLURM_SUBMIT_DIR}/../test_cases" ]; then
-  REPO_DIR="$(cd "${SLURM_SUBMIT_DIR}/.." && pwd)"
-else
-  REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-fi
-TEST_CASES_DIR="${REPO_DIR}/test_cases"
-if [ ! -d "${TEST_CASES_DIR}" ]; then
-  echo "ERROR: Could not resolve test_cases directory (REPO_DIR=${REPO_DIR})." >&2
-  exit 1
-fi
-DATA_ROOT="${FWSW_DATA_ROOT:-/projects/u35z/fwsw_paper_data}"
+cd "$TEST_CASE_DIR"
 
-if [[ "${SCHEME}" == sdc* ]]; then
-  FAMILY="sdc"
-else
-  FAMILY="imex"
-fi
+RESULTS_CSV="results_dry_baroclinic_timesteps_all_update.csv"
 
-OUTPUT_DIR="${DATA_ROOT}/baroclinic_wave/${FAMILY}"
-mkdir -p "${OUTPUT_DIR}/logs"
-cd "${OUTPUT_DIR}"
-
-dt_tag="$(echo "${DT}" | sed 's/\./p/g')"
-DIRNAME="dry_baro_channel_paper_nx${NX}_ny${NY}_nl${NLAYERS}_dt${dt_tag}"
-
-RESULTS_CSV="baroclinic_wave_${FAMILY}_timing.csv"
-if [ ! -f "${RESULTS_CSV}" ]; then
-  echo "scheme,dt_s,tmax_s,nx,ny,nlayers,elapsed_s,ncores_total,M,k,qdelta_imp,quad_type,rtol,ksp_its,snes_its" > "${RESULTS_CSV}"
-fi
-
-OUTLOG="logs/dry_baroclinic_${SCHEME}_${SLURM_JOB_ID}.log"
+OUTLOG="logs/dry_baroclinic_${SCHEME}_dt${DT}_${SLURM_JOB_ID}.log"
 mkdir -p "$(dirname "${OUTLOG}")"
 
 SCHEME_ARGS=()
@@ -112,17 +88,30 @@ if [[ "${SCHEME}" == sdc* ]]; then
   fi
 fi
 
-#srun -n 1 python dry_baroclinic_channel.py --scheme "${SCHEME}" --nx 4 --ny 4 --nlayers 8 --dt "${DT}" --tmax 1800 --dumpfreq "${DUMPFREQ}" --dirname dry_baro_channel_warmup "${SCHEME_ARGS[@]}"
-# echo "Warming up JIT cache on all allocated nodes..."
-# srun -N "${SLURM_NNODES}" --ntasks-per-node=1 python dry_baroclinic_channel.py \
-#   --scheme "${SCHEME}" --nx 20 --ny 20 --nlayers 8 --dt "${DT}" \
-#   --tmax 1800 --dumpfreq "${DUMPFREQ}" --dirname dry_baro_channel_warmup \
-#   "${SCHEME_ARGS[@]}"
-# echo "Warmup complete at $(date)"
-# echo "Starting dry_baroclinic_channel scheme=${SCHEME} at $(date)"
-# echo ">>> nx=${NX} ny=${NY} nlayers=${NLAYERS} dt=${DT} tmax=${TMAX} dumpfreq=${DUMPFREQ}"
+# Warm-up: a few steps in the same allocation to populate node-local JIT caches (untimed, not recorded)
+# WARM_STEPS=3
+# srun python -u dry_baroclinic_channel.py \
+# --scheme   "${SCHEME}"                 \
+# --nx       "${NX}"                     \
+# --ny       "${NY}"                     \
+# --nlayers  "${NLAYERS}"                \
+# --dt       "${DT}"                     \
+# --tmax     $((WARM_STEPS * DT))        \
+# --dumpfreq "${WARM_STEPS}"             \
+# --dirname  "${DIRNAME}_warmup"         \
+# "${SCHEME_ARGS[@]}"                    \
+# > "logs/warmup_${SCHEME}_dt${DT}_${SLURM_JOB_ID}.log" 2>&1
 
-srun python "${TEST_CASES_DIR}/dry_baroclinic_channel.py" \
+python "$SCRIPT_DIR/capture_baro_csv.py" \
+  --log "${OUTLOG}" \
+  --output-csv "${OUTLOG%.log}.csv" \
+  --results-csv "${RESULTS_CSV}" \
+  --job-id "${SLURM_JOB_ID}" \
+  --scheme-preset "${SCHEME}" \
+  --dumpfreq "${DUMPFREQ}" \
+  --wallclock-limit "${WALLCLOCK_LIMIT}" \
+  --dirname "${DIRNAME}_${SCHEME}" \
+  -- srun python -u dry_baroclinic_channel.py \
   --scheme   "${SCHEME}"   \
   --nx       "${NX}"       \
   --ny       "${NY}"       \
@@ -131,14 +120,7 @@ srun python "${TEST_CASES_DIR}/dry_baroclinic_channel.py" \
   --tmax     "${TMAX}"     \
   --dumpfreq "${DUMPFREQ}" \
   --dirname  "${DIRNAME}"  \
-  "${SCHEME_ARGS[@]}"      \
-  -log_view \
-  2>&1 | tee "${OUTLOG}"
+  "${SCHEME_ARGS[@]}" \
+  -log_view
 
 echo "Finished dry_baroclinic_channel scheme=${SCHEME} at $(date)"
-
-if grep -q "^RESULT," "${OUTLOG}"; then
-  grep "^RESULT," "${OUTLOG}" | sed 's/^RESULT,//' >> "${RESULTS_CSV}"
-else
-  echo "WARNING: no RESULT line found in ${OUTLOG}" >&2
-fi
