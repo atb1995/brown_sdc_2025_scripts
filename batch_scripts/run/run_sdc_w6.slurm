@@ -43,17 +43,31 @@ dt="${DT}"
 dumpfreq=$(echo "$TMAX / $dt" | bc)
 dirname="williamson6_dt$(echo ${dt} | sed 's/\./p/')_C${NCELLS}_sdc_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}"
 
-PYTHON_SCRIPT="/projects/u35z/brown_sdc_2025_scripts/test_cases/w6_wallclock_err/sdc/williamson_6.py"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${REPO_DIR:-}" ]; then
+	REPO_DIR="${REPO_DIR}"
+elif [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -d "${SLURM_SUBMIT_DIR}/../test_cases" ]; then
+	REPO_DIR="$(cd "${SLURM_SUBMIT_DIR}/.." && pwd)"
+else
+	REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+TEST_CASES_DIR="${REPO_DIR}/test_cases"
+if [ ! -d "${TEST_CASES_DIR}" ]; then
+	echo "ERROR: Could not resolve test_cases directory (REPO_DIR=${REPO_DIR})." >&2
+	exit 1
+fi
+DATA_ROOT="${FWSW_DATA_ROOT:-/projects/u35z/fwsw_paper_data}"
+PYTHON_SCRIPT="${TEST_CASES_DIR}/w6_wallclock_err/sdc/williamson_6.py"
 
 # -----------------------------------------
 # Prepare output directory
 # -----------------------------------------
-OUTPUT_DIR="/lfs1i3/projects/u35z/w6_wallclock_err/sdc"
+OUTPUT_DIR="${DATA_ROOT}/w6_convergence/sdc"
 mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR}/results/${dirname}"*
 
-RESULTS_CSV="results_time_vs_error_sdc_paper_final2_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}.csv"
+RESULTS_CSV="w6_convergence_sdc_timing_C${NCELLS}_M${M}_K${K}_${QDELTA_IMP}_${QUAD_TYPE}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
 echo "scheme,dt_s,tmax_s,ncells_per_edge,elapsed_s,M,k,qdelta_imp" > "${RESULTS_CSV}"
 fi
@@ -86,7 +100,8 @@ python3 "${PYTHON_SCRIPT}" \
 # Extract timing result and append to CSV
 # -----------------------------------------
 if grep -q "^RESULT," "${OUTLOG}"; then
-grep -v "dt_s=${dt}," "${RESULTS_CSV}" > "${RESULTS_CSV}.tmp" && mv "${RESULTS_CSV}.tmp" "${RESULTS_CSV}"
+dt_csv=$(printf "%.6f" "${dt}")
+grep -v "dt_s=${dt_csv}," "${RESULTS_CSV}" > "${RESULTS_CSV}.tmp" && mv "${RESULTS_CSV}.tmp" "${RESULTS_CSV}"
 grep "^RESULT," "${OUTLOG}" | sed 's/^RESULT,//' >> "${RESULTS_CSV}"
 else
 echo "WARNING: no RESULT line found in ${OUTLOG}" >&2

@@ -3,7 +3,9 @@
 # Usage: bash submit_imex_gw_all.sh
 set -euo pipefail
 
-SLURM_SCRIPT="$(dirname "$0")/run_imex_gw.slurm"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SLURM_SCRIPT="${SCRIPT_DIR}/run/run_imex_gw.slurm"
 SCHEMES=(imex_ark3 imex_ark4 imex_ark5 imex_ssp3)
 SCHEMES=(imex_ssp3 imex_ark3 imex_ark4)
 #SCHEMES=(imex_ssp3)
@@ -19,7 +21,7 @@ for scheme in "${SCHEMES[@]}"; do
     echo "  Scheme: ${scheme}"
     for dt in "${DTS[@]}"; do
         job_id=$(sbatch \
-            --export=ALL,SCHEME="${scheme}",DT="${dt}" \
+            --export=ALL,REPO_DIR="${REPO_DIR}",SCHEME="${scheme}",DT="${dt}" \
             "${SLURM_SCRIPT}" | awk '{print $NF}')
         echo "    Submitted dt=${dt}  →  job ${job_id}"
     done

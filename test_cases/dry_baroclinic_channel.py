@@ -178,44 +178,11 @@ def dry_baroclinic_channel(
     negligible_atol = 1e-7
     base_rtol = 1e-6
     
-    solver_parameters = {
-        "snes_type": "newtonls",
-        "snes_linesearch_type": "basic",
-        "snes_converged_reason": None,
-        "snes_monitor": None,
-        "snes_atol": negligible_atol,
-        "snes_rtol": base_rtol,
-        "td_lag_rebuild": 5,
-        "mat_type": "aij",
-        "ksp_type": "gmres",
-        "ksp_norm_type": "unpreconditioned",
-        "ksp_atol": negligible_atol,
-        "ksp_rtol": base_rtol,
-        "ksp_max_it": 100,
-        "ksp_gmres_restart": 30,
-        "ksp_converged_reason": None,
-        "ksp_monitor_true_residual": None,
-        "pc_type": "python",
-        "pc_python_type": "firedrake.AssembledPC",
-        "assembled": {
-            "pc_type": "python",
-            "pc_python_type": "firedrake.ASMStarPC",
-            "ksp_converged_reason": None,
-            "ksp_monitor_true_residual": None,
-            "pc_star": {
-                "construct_dim": 0,
-                "sub_sub": {
-                    "pc_type": "lu",
-                    "pc_factor_mat_ordering_type": "rcm",
-                    "pc_factor_reuse_ordering": None,
-                    "pc_factor_reuse_fill": None,
-                    "pc_factor_fill": 1.2,
-                },
-            },
-        },
-    }
+    solver_parameters = get_solver_settings(
+        negligible_atol=negligible_atol, base_rtol=base_rtol
+    )
 
-    # Linear solver for the RHS mass-matrix inversion inside SDC's sweep loop.
+    # Linear solver for final update
     linear_solver_parameters = get_linear_solver_settings()
     # ------------------------------------------------------------------------ #
     # Time stepper

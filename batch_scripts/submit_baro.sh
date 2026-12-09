@@ -11,11 +11,14 @@
 #     --sdc          (alias for --sdc33-gauss)
 #     --sdc33-gauss  --sdc22-gauss  --sdc22-radau
 #     --ark3         --ark4          --ssp3
+#   Family flags:
+#     --sdc-family   --imex-family
 #   No scheme flags → submit all presets.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SLURM="$SCRIPT_DIR/fig4_dry_baroclinic.slurm"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SLURM="$SCRIPT_DIR/run/run_dry_baroclinic.slurm"
 LOG_DIR="$SCRIPT_DIR/logs"
 TIMESTEPS=(1800 900 450)
 WALLCLOCK_LIMITS=(03:00:00 08:00:00 16:00:00)
@@ -39,6 +42,16 @@ RUN_SSP3=false
 for arg in "$@"; do
   case $arg in
     --dry-run) DRY_RUN=true ;;
+    --sdc-family)
+      RUN_SDC33_GAUSS=true
+      RUN_SDC22_GAUSS=true
+      RUN_SDC22_RADAU=true
+      ;;
+    --imex-family)
+      RUN_ARK3=true
+      RUN_ARK4=true
+      RUN_SSP3=true
+      ;;
     --sdc|--sdc33-gauss) RUN_SDC33_GAUSS=true ;;
     --sdc22-gauss)       RUN_SDC22_GAUSS=true ;;
     --sdc22-radau)       RUN_SDC22_RADAU=true ;;

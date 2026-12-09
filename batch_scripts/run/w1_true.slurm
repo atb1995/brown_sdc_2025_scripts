@@ -9,6 +9,8 @@
 #SBATCH --distribution=block:block
 #SBATCH --exclusive
 
+set -euo pipefail
+
 module load PrgEnv-gnu
 module load cray-python
 module swap cray-mpich/9.1.0 cray-mpich/8.1.30
@@ -25,7 +27,25 @@ export LD_LIBRARY_PATH=$PETSC_DIR/$PETSC_ARCH/lib:$LIBSUPERMESH_DIR/lib:$LD_LIBR
 export OMP_NUM_THREADS=1
 source $GUSTO_ENV/bin/activate
 
-cd /projects/u35z/brown_sdc_2025_scripts/test_cases
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${REPO_DIR:-}" ]; then
+	REPO_DIR="${REPO_DIR}"
+elif [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -d "${SLURM_SUBMIT_DIR}/../test_cases" ]; then
+	REPO_DIR="$(cd "${SLURM_SUBMIT_DIR}/.." && pwd)"
+else
+	REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+TEST_CASES_DIR="${REPO_DIR}/test_cases"
+if [ ! -d "${TEST_CASES_DIR}" ]; then
+	echo "ERROR: Could not resolve test_cases directory (REPO_DIR=${REPO_DIR})." >&2
+	exit 1
+fi
+DATA_ROOT="${FWSW_DATA_ROOT:-/projects/u35z/fwsw_paper_data}"
+OUTPUT_DIR="${DATA_ROOT}/w1"
+
+mkdir -p "${OUTPUT_DIR}" "${OUTPUT_DIR}/logs"
+cd "${OUTPUT_DIR}"
+
 echo "Start w1_true: $(date)"
-python williamson1_true.py
+python "${TEST_CASES_DIR}/williamson1_true.py"
 echo "Done: $(date)"

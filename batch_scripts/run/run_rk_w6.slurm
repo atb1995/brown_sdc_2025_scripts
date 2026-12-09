@@ -24,8 +24,6 @@ export LD_LIBRARY_PATH=$PETSC_DIR/$PETSC_ARCH/lib:$LIBSUPERMESH_DIR/lib:$LD_LIBR
 source $GUSTO_ENV/bin/activate
 export OMP_NUM_THREADS=1
 
-export OMP_NUM_THREADS=1
-
 # -----------------------------------------
 # User configuration
 # -----------------------------------------
@@ -44,18 +42,32 @@ CORES=24
 #     fi
 # done
 
-PYTHON_SCRIPT="/projects/u35z/brown_sdc_2025_scripts/test_cases/w6_wallclock_err/rk4/williamson_6.py"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${REPO_DIR:-}" ]; then
+    REPO_DIR="${REPO_DIR}"
+elif [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -d "${SLURM_SUBMIT_DIR}/../test_cases" ]; then
+    REPO_DIR="$(cd "${SLURM_SUBMIT_DIR}/.." && pwd)"
+else
+    REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+TEST_CASES_DIR="${REPO_DIR}/test_cases"
+if [ ! -d "${TEST_CASES_DIR}" ]; then
+    echo "ERROR: Could not resolve test_cases directory (REPO_DIR=${REPO_DIR})." >&2
+    exit 1
+fi
+DATA_ROOT="${FWSW_DATA_ROOT:-/projects/u35z/fwsw_paper_data}"
+PYTHON_SCRIPT="${TEST_CASES_DIR}/w6_wallclock_err/rk4/williamson_6.py"
 dumpfreq=$(echo "$TMAX / $DT" | bc)
 dirname="williamson6_dt${DT}_C${NCELLS}_rk4"
 
 # -----------------------------------------
 # Prepare output directory
 # -----------------------------------------
-OUTPUT_DIR="/projects/u35z/brown_sdc_2025_scripts/test_cases/w6_wallclock_err/rk4"
+OUTPUT_DIR="${DATA_ROOT}/w6_convergence/rk4"
 mkdir -p "${OUTPUT_DIR}/logs"
 cd "${OUTPUT_DIR}"
 rm -rf results/${dirname}
-RESULTS_CSV="results_time_vs_error_rk4_C${NCELLS}.csv"
+RESULTS_CSV="w6_convergence_rk_timing_C${NCELLS}.csv"
 if [ ! -f "${RESULTS_CSV}" ]; then
     echo "scheme,dt_s,tmax_s,ncells,elapsed_s" > "${RESULTS_CSV}"
 fi
